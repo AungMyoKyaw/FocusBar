@@ -29,7 +29,7 @@ struct StartFocusIntent: AppIntent {
         }
         if vm.timerState == .idle {
             vm.selectSessionType(.pomodoro)
-            vm.timerService.start(duration: durationMinutes)
+            vm.startFocus(duration: durationMinutes)
         } else if vm.timerState == .paused {
             vm.startFocus()
         }

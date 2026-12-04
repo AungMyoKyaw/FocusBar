@@ -5,10 +5,34 @@ import SwiftData
 @Observable
 final class GamificationViewModel {
     let gamificationService = GamificationService()
-    let streakService = StreakService()
+    let streakService: StreakService
+    private let defaults: UserDefaults
 
-    @ObservationIgnored @AppStorage(UserDefaultsKeys.currentXP) var currentXP = 0
-    @ObservationIgnored @AppStorage(UserDefaultsKeys.currentLevel) var currentLevel = 1
+    var currentXP: Int {
+        didSet { defaults.set(currentXP, forKey: UserDefaultsKeys.currentXP) }
+    }
+    var currentLevel: Int {
+        didSet { defaults.set(currentLevel, forKey: UserDefaultsKeys.currentLevel) }
+    }
+    var currentStreak: Int
+    var lastEarnedXP: Int = 0
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.streakService = StreakService(defaults: defaults)
+        self.currentXP = defaults.integer(forKey: UserDefaultsKeys.currentXP)
+        let storedLevel = defaults.integer(forKey: UserDefaultsKeys.currentLevel)
+        self.currentLevel = storedLevel > 0 ? storedLevel : 1
+        self.currentStreak = defaults.integer(forKey: UserDefaultsKeys.currentStreak)
+    }
+
+    func reloadFromDefaults() {
+        currentXP = defaults.integer(forKey: UserDefaultsKeys.currentXP)
+        let storedLevel = defaults.integer(forKey: UserDefaultsKeys.currentLevel)
+        currentLevel = storedLevel > 0 ? storedLevel : 1
+        currentStreak = streakService.currentStreak
+        lastEarnedXP = 0
+    }
 
     var levelTitle: String {
         gamificationService.levelForXP(currentXP).title
@@ -23,10 +47,6 @@ final class GamificationViewModel {
         let nextLevelXP = xpForNextLevel
         guard nextLevelXP > currentLevelXP else { return 1.0 }
         return Double(currentXP - currentLevelXP) / Double(nextLevelXP - currentLevelXP)
-    }
-
-    var currentStreak: Int {
-        streakService.currentStreak
     }
 
     func processSessionComplete(
@@ -47,9 +67,11 @@ final class GamificationViewModel {
         )
 
         currentXP += xpResult.totalXP
+        lastEarnedXP = xpResult.totalXP
 
         if dailyGoalJustMet {
             streakService.incrementStreak()
+            currentStreak = streakService.currentStreak
             notificationService.sendDailyGoalMet(streak: streakService.currentStreak)
         }
 
@@ -75,6 +97,7 @@ final class GamificationViewModel {
 
     func checkStreakOnLaunch() {
         streakService.checkAndUpdateStreak()
+        currentStreak = streakService.currentStreak
     }
 
     private func evaluateAndUnlockAchievements(

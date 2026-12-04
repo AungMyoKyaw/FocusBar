@@ -11,6 +11,10 @@ enum UserDefaultsKeys {
     static let autoStartFocus = "focusBar.timer.autoStartFocus"
     static let overtimeEnabled = "focusBar.timer.overtimeEnabled"
     static let breakOverlayEnabled = "focusBar.timer.breakOverlayEnabled"
+    static let breakOverlayStrictness = "focusBar.timer.breakOverlayStrictness"
+    static let breakOverlayWarningSeconds = "focusBar.timer.breakOverlayWarningSeconds"
+    static let breakOverlaySuppressInCalls = "focusBar.timer.breakOverlaySuppressInCalls"
+    static let breakOverlayV2Migrated = "focusBar.migration.breakOverlayV2EnabledByDefault"
     static let customPresetsData = "focusBar.timer.customPresetsData"
 
     static let quickTaskTitle = "focusBar.session.quickTaskTitle"
@@ -186,6 +190,31 @@ enum FloatingWidgetSize: String, CaseIterable, Codable {
         case .micro: return CGSize(width: 56, height: 56)
         case .compact: return CGSize(width: 224, height: 54)
         case .expanded: return CGSize(width: 176, height: 204)
+        }
+    }
+}
+
+enum BreakOverlayStrictness: String, CaseIterable, Codable {
+    case soft
+    case friction
+    case hardcore
+
+    var displayName: String {
+        switch self {
+        case .soft: return "Soft"
+        case .friction: return "Friction"
+        case .hardcore: return "Hardcore"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .soft:
+            return "Instant Skip button or Esc to dismiss."
+        case .friction:
+            return "1 snooze (+5m) and 3-second hold-to-skip."
+        case .hardcore:
+            return "Unskippable until 00:00 (emergency: Cmd+Opt+Shift+Esc)."
         }
     }
 }

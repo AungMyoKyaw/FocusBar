@@ -5,13 +5,17 @@ final class DistractionGuardService {
     var onDistractingAppActivated: ((String) -> Void)?
 
     private var observer: NSObjectProtocol?
-    private var isMonitoring = false
-    private var blockedBundleIDs: Set<String> = []
+    private(set) var isMonitoring = false
+    private(set) var blockedBundleIDs: Set<String> = []
     private var lastNudgeDates: [String: Date] = [:]
 
     func startMonitoring(blockedBundleIDs: [String]) {
         self.blockedBundleIDs = Set(blockedBundleIDs.map { $0.lowercased() })
-        guard !isMonitoring, !self.blockedBundleIDs.isEmpty else { return }
+        guard !self.blockedBundleIDs.isEmpty else {
+            stopMonitoring()
+            return
+        }
+        guard !isMonitoring else { return }
 
         observer = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,

@@ -27,7 +27,10 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             UserDefaultsKeys.autoStartBreaks: false,
             UserDefaultsKeys.autoStartFocus: false,
             UserDefaultsKeys.overtimeEnabled: false,
-            UserDefaultsKeys.breakOverlayEnabled: false,
+            UserDefaultsKeys.breakOverlayEnabled: true,
+            UserDefaultsKeys.breakOverlayStrictness: BreakOverlayStrictness.friction.rawValue,
+            UserDefaultsKeys.breakOverlayWarningSeconds: 10,
+            UserDefaultsKeys.breakOverlaySuppressInCalls: true,
             UserDefaultsKeys.globalHotkeysEnabled: true,
             UserDefaultsKeys.calendarSyncEnabled: false,
             UserDefaultsKeys.calendarName: Constants.defaultCalendarName,
@@ -38,6 +41,11 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             UserDefaultsKeys.showEndTimeInMenuBar: false,
             UserDefaultsKeys.menuBarDisplayMode: MenuBarDisplayMode.timerText.rawValue,
         ])
+
+        if !UserDefaults.standard.bool(forKey: UserDefaultsKeys.breakOverlayV2Migrated) {
+            UserDefaults.standard.set(true, forKey: UserDefaultsKeys.breakOverlayEnabled)
+            UserDefaults.standard.set(true, forKey: UserDefaultsKeys.breakOverlayV2Migrated)
+        }
 
         let schema = Schema([
             Session.self,
@@ -110,8 +118,8 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             )
             window = NSWindow(contentViewController: controller)
             window.title = "Settings"
-            window.styleMask = [.titled, .closable, .miniaturizable]
-            window.setContentSize(NSSize(width: 560, height: 480))
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.setContentSize(NSSize(width: 580, height: 640))
 
         case "stats":
             let controller = NSHostingController(
@@ -158,7 +166,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             if let minsStr = queryItems.first(where: { $0.name == "minutes" })?.value,
                let mins = Int(minsStr), mins > 0 {
                 timerViewModel.selectSessionType(.pomodoro)
-                timerViewModel.timerService.start(duration: mins)
+                timerViewModel.startFocus(duration: mins)
             } else {
                 timerViewModel.startFocus()
             }

@@ -5,12 +5,18 @@ final class IdleMonitorService {
     var onReturnFromIdle: ((Int) -> Void)?
 
     private var timer: Timer?
+    private var currentThresholdMinutes: Int?
     private var wasIdleBeyondThreshold = false
     private var maxObservedIdleSeconds: TimeInterval = 0
 
     func startMonitoring(thresholdMinutes: Int) {
+        let clamped = max(1, thresholdMinutes)
+        if timer != nil && currentThresholdMinutes == clamped {
+            return
+        }
         stopMonitoring()
-        let thresholdSeconds = TimeInterval(max(1, thresholdMinutes) * 60)
+        currentThresholdMinutes = clamped
+        let thresholdSeconds = TimeInterval(clamped * 60)
         wasIdleBeyondThreshold = false
         maxObservedIdleSeconds = 0
 
@@ -22,6 +28,7 @@ final class IdleMonitorService {
     func stopMonitoring() {
         timer?.invalidate()
         timer = nil
+        currentThresholdMinutes = nil
         wasIdleBeyondThreshold = false
         maxObservedIdleSeconds = 0
     }

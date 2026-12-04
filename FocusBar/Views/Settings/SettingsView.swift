@@ -30,7 +30,10 @@ struct SettingsView: View {
             aboutTab
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(minWidth: 520, minHeight: 440)
+        .frame(minWidth: 560, minHeight: 600)
+        .onAppear {
+            viewModel.reloadFromDefaults()
+        }
     }
 
     // MARK: - Timer
@@ -68,7 +71,9 @@ struct SettingsView: View {
                     }
                 }
                 HStack {
-                    TextField("New preset name (e.g. Deep Work)", text: $newPresetName)
+                    TextField("", text: $newPresetName, prompt: Text("New preset name (e.g. Deep Work)"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
                     Button("Save Current") {
                         viewModel.saveCurrentAsPreset(name: newPresetName)
                         newPresetName = ""
@@ -92,7 +97,28 @@ struct SettingsView: View {
                 Toggle("Auto-start breaks", isOn: $viewModel.autoStartBreaks)
                 Toggle("Auto-start focus sessions", isOn: $viewModel.autoStartFocus)
                 Toggle("Overtime mode (count up past 00:00)", isOn: $viewModel.overtimeEnabled)
+            }
+
+            Section("Break Overlay") {
                 Toggle("Full-screen break overlay", isOn: $viewModel.breakOverlayEnabled)
+                if viewModel.breakOverlayEnabled {
+                    Picker("Strictness", selection: $viewModel.breakOverlayStrictness) {
+                        ForEach(BreakOverlayStrictness.allCases, id: \.rawValue) { mode in
+                            Text(mode.displayName).tag(mode.rawValue)
+                        }
+                    }
+                    let selectedStrictness = BreakOverlayStrictness(rawValue: viewModel.breakOverlayStrictness) ?? .friction
+                    Text(selectedStrictness.description)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Stepper("Pre-break warning: \(viewModel.breakOverlayWarningSeconds)s", value: $viewModel.breakOverlayWarningSeconds, in: 0...60, step: 5)
+                        .monospacedDigit()
+                    Toggle("Pause during calls & screen sharing", isOn: $viewModel.breakOverlaySuppressInCalls)
+                }
+                Button("Preview Break Overlay") {
+                    timerViewModel?.previewBreakOverlay()
+                }
+                .buttonStyle(.bordered)
             }
         }
         .formStyle(.grouped)
@@ -291,6 +317,8 @@ struct SettingsView: View {
                 Button("Import JSON Backup...") {
                     runDataTask {
                         if let summary = try await exportService.importFromJSON(modelContext: modelContext) {
+                            viewModel.reloadFromDefaults()
+                            timerViewModel?.gamificationViewModel.reloadFromDefaults()
                             dataStatusMessage = "Imported \(summary.sessionsImported) sessions, \(summary.achievementsImported) badges, \(summary.dailyStatsImported) daily records"
                         }
                     }
@@ -309,6 +337,8 @@ struct SettingsView: View {
                     Button("Reset Everything", role: .destructive) {
                         do {
                             try exportService.resetAllData(modelContext: modelContext)
+                            viewModel.reloadFromDefaults()
+                            timerViewModel?.gamificationViewModel.reloadFromDefaults()
                             dataStatusMessage = "All local data has been reset."
                         } catch {
                             dataError = .dataError(error.localizedDescription)

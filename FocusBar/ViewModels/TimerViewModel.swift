@@ -16,6 +16,9 @@ final class TimerViewModel {
     let floatingPanelController = FloatingTimerPanelController()
     let breakOverlayController = BreakOverlayController()
 
+    private var defaultsRevision: Int = 0
+    @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
+
     var timerState: TimerState { timerService.state }
     var remainingSeconds: Int { timerService.remainingSeconds }
     var currentSessionType: SessionType { timerService.currentSessionType }
@@ -45,6 +48,14 @@ final class TimerViewModel {
     var pendingIdleTrimSeconds: Int?
     var completedReminderPrompt: ReminderItem?
 
+    var isBreakOverlayEnabled: Bool {
+        _ = defaultsRevision
+        if let stored = UserDefaults.standard.object(forKey: UserDefaultsKeys.breakOverlayEnabled) as? Bool {
+            return stored
+        }
+        return true
+    }
+
     var formattedTime: String {
         if isOvertime {
             let minutes = overtimeSeconds / 60
@@ -57,6 +68,7 @@ final class TimerViewModel {
     }
 
     var configuredDurationSeconds: Int {
+        _ = defaultsRevision
         let durationKey: String
         switch currentSessionType {
         case .pomodoro: durationKey = UserDefaultsKeys.pomodoroDuration
@@ -104,6 +116,7 @@ final class TimerViewModel {
 
     var menuBarTitle: String {
         guard timerState != .idle else { return "" }
+        _ = defaultsRevision
         if UserDefaults.standard.bool(forKey: UserDefaultsKeys.showEndTimeInMenuBar),
            let endDate = timerService.estimatedEndDate {
             return "\(formattedTime) · \(Self.endTimeFormatter.string(from: endDate))"
@@ -142,6 +155,24 @@ final class TimerViewModel {
         self.ambientSoundMode = AmbientSoundMode(rawValue: rawAmbient) ?? .off
         self.floatingWidgetSize = floatingPanelController.size
         setupCallbacks()
+
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: UserDefaults.standard,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.defaultsRevision &+= 1
+                self.syncActiveMonitors()
+            }
+        }
+    }
+
+    deinit {
+        if let defaultsObserver {
+            NotificationCenter.default.removeObserver(defaultsObserver)
+        }
     }
 
     func clearError() {
@@ -149,10 +180,17 @@ final class TimerViewModel {
         remindersViewModel.currentError = nil
     }
 
-    func startFocus() {
+    func startFocus(duration: Int? = nil, suppressBreakOverlay: Bool = false) {
         pendingIdleTrimSeconds = nil
-        timerService.start()
+        let wasIdle = timerState == .idle
+        let sessionType = currentSessionType
+
+        timerService.start(duration: duration)
         syncActiveMonitors()
+
+        if wasIdle && sessionType != .pomodoro && !suppressBreakOverlay && isBreakOverlayEnabled && timerState == .running {
+            breakOverlayController.presentFullScreenOverlay(viewModel: self)
+        }
     }
 
     func pause() {
@@ -164,7 +202,7 @@ final class TimerViewModel {
         if timerState == .running {
             pause()
         } else if timerState == .paused {
-            startFocus()
+            startFocus(suppressBreakOverlay: true)
         } else {
             startFocus()
         }
@@ -173,19 +211,24 @@ final class TimerViewModel {
     func reset() {
         pendingIdleTrimSeconds = nil
         timerService.reset()
-        breakOverlayController.dismiss()
+        breakOverlayController.cancelPending()
         syncActiveMonitors()
     }
 
     func skip() {
         pendingIdleTrimSeconds = nil
         timerService.skip()
-        breakOverlayController.dismiss()
+        breakOverlayController.cancelPending()
         syncActiveMonitors()
     }
 
     func selectSessionType(_ type: SessionType) {
+        breakOverlayController.cancelPending()
         timerService.selectSessionType(type)
+    }
+
+    func previewBreakOverlay() {
+        breakOverlayController.presentPreviewOverlay(viewModel: self)
     }
 
     func extendActiveSession(by deltaMinutes: Int) {
@@ -364,12 +407,30 @@ final class TimerViewModel {
                     || UserDefaults.standard.bool(forKey: UserDefaultsKeys.autoStartNextSession)
             }
 
-            if shouldAutoStart {
-                self.timerService.start()
-                if nextType != .pomodoro,
-                   UserDefaults.standard.bool(forKey: UserDefaultsKeys.breakOverlayEnabled) {
-                    self.breakOverlayController.show(viewModel: self)
+            let overlayEnabled = self.isBreakOverlayEnabled
+
+            if sessionType == .pomodoro && nextType != .pomodoro {
+                if overlayEnabled {
+                    let triggered = self.breakOverlayController.triggerBreakAfterFocus(viewModel: self)
+                    if !triggered && shouldAutoStart {
+                        self.timerService.start()
+                    }
+                } else if shouldAutoStart {
+                    self.timerService.start()
                 }
+            } else if sessionType != .pomodoro {
+                if self.breakOverlayController.isOverlayActive {
+                    if shouldAutoStart {
+                        self.breakOverlayController.dismiss()
+                        self.timerService.start()
+                    } else {
+                        self.breakOverlayController.showBreakComplete(viewModel: self)
+                    }
+                } else if shouldAutoStart {
+                    self.timerService.start()
+                }
+            } else if shouldAutoStart {
+                self.timerService.start()
             }
 
             self.syncActiveMonitors()
@@ -391,7 +452,7 @@ final class TimerViewModel {
         soundService.playChime(sound, volume: Float(storedVol))
     }
 
-    private func syncActiveMonitors() {
+    func syncActiveMonitors() {
         syncAmbientAudio()
 
         let isRunningFocus = timerState == .running && currentSessionType == .pomodoro

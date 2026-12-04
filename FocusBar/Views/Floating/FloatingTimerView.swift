@@ -122,9 +122,11 @@ final class FloatingTimerPanelController {
             object: panel,
             queue: .main
         ) { [weak self] _ in
-            guard let self, let frame = self.panel?.frame else { return }
-            self.defaults.set(Double(frame.origin.x), forKey: UserDefaultsKeys.floatingWidgetOriginX)
-            self.defaults.set(Double(frame.origin.y), forKey: UserDefaultsKeys.floatingWidgetOriginY)
+            MainActor.assumeIsolated {
+                guard let self, let frame = self.panel?.frame else { return }
+                self.defaults.set(Double(frame.origin.x), forKey: UserDefaultsKeys.floatingWidgetOriginX)
+                self.defaults.set(Double(frame.origin.y), forKey: UserDefaultsKeys.floatingWidgetOriginY)
+            }
         }
 
         panel.orderFrontRegardless()

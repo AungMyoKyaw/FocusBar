@@ -37,7 +37,8 @@ final class UpdateCheckService {
         return core.split(separator: ".").compactMap { Int($0) }
     }
 
-    func checkForUpdates(currentVersion: String = Constants.appVersion) async -> UpdateCheckResult {
+    func checkForUpdates(currentVersion: String? = nil) async -> UpdateCheckResult {
+        let currentVersion = currentVersion ?? (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
         guard let url = URL(string: Constants.releasesAPIURL) else {
             return .failed("Invalid releases URL")
         }

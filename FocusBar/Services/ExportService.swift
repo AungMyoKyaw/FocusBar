@@ -87,7 +87,12 @@ final class ExportService {
         panel.nameFieldStringValue = "focusbar-export-\(formatter.string(from: Date())).json"
         panel.allowedContentTypes = [.json]
 
-        let response = await panel.beginSheetModal(for: NSApp.keyWindow ?? NSApp.mainWindow ?? NSWindow())
+        let response: NSApplication.ModalResponse
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            response = await panel.beginSheetModal(for: window)
+        } else {
+            response = panel.runModal()
+        }
         guard response == .OK, let url = panel.url else {
             LoggingService.logInfo("Export cancelled by user", category: .data)
             return nil
@@ -115,7 +120,12 @@ final class ExportService {
         panel.nameFieldStringValue = "focusbar-sessions-\(formatter.string(from: Date())).csv"
         panel.allowedContentTypes = [.commaSeparatedText]
 
-        let response = await panel.beginSheetModal(for: NSApp.keyWindow ?? NSApp.mainWindow ?? NSWindow())
+        let response: NSApplication.ModalResponse
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            response = await panel.beginSheetModal(for: window)
+        } else {
+            response = panel.runModal()
+        }
         guard response == .OK, let url = panel.url else { return nil }
 
         do {
@@ -131,7 +141,12 @@ final class ExportService {
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
 
-        let response = await panel.beginSheetModal(for: NSApp.keyWindow ?? NSApp.mainWindow ?? NSWindow())
+        let response: NSApplication.ModalResponse
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            response = await panel.beginSheetModal(for: window)
+        } else {
+            response = panel.runModal()
+        }
         guard response == .OK, let url = panel.url else { return nil }
 
         let data = try Data(contentsOf: url)

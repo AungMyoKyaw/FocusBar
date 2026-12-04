@@ -17,8 +17,9 @@ build:
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug -derivedDataPath $(DERIVED_DATA) build
 
 release:
-	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -derivedDataPath $(DERIVED_DATA_RELEASE) ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO build
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -derivedDataPath $(DERIVED_DATA_RELEASE) ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" build
 	@echo "Verifying code signature and hardened runtime:"
+	codesign --verify --deep --strict $(RELEASE_APP_PATH)
 	codesign -dvvv $(RELEASE_APP_PATH)
 	@echo "Creating signed distribution zip..."
 	ditto -c -k --sequesterRsrc --keepParent $(RELEASE_APP_PATH) .build/FocusBar.app.zip
