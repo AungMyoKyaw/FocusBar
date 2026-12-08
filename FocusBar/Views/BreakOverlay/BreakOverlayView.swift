@@ -10,6 +10,7 @@ private final class BreakOverlayWindow: NSWindow {
 final class BreakOverlayState {
     enum Phase: Equatable {
         case warning(Int)
+        case focusCountdown(Int)
         case active
         case completed(Int)
     }
@@ -17,6 +18,7 @@ final class BreakOverlayState {
     var phase: Phase = .active
     var strictness: BreakOverlayStrictness = .friction
     var canSnooze: Bool = true
+    var autoStartNextOnComplete: Bool = false
     var earnedXP: Int = 0
     var physicalCue: String = "Look 20ft away · Stand up · Breathe"
     var isPreview: Bool = false
@@ -43,9 +45,14 @@ final class BreakOverlayController {
     private var countdownTimer: Timer?
     private var snoozeTimer: Timer?
     private var keyMonitor: Any?
+    nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
+    private weak var activeViewModel: TimerViewModel?
 
     private(set) var isOverlayActive = false
+    private(set) var isTransitionCountdownActive = false
     private(set) var snoozesUsedThisSession = 0
+    private var completionRemainingSeconds = 0
+    private var transitionRemainingSeconds = 0
 
     let state = BreakOverlayState()
     private let callSuppression: CallSuppressionChecking
@@ -64,6 +71,22 @@ final class BreakOverlayController {
     ) {
         self.callSuppression = callSuppression ?? CallSuppressionService()
         self.defaults = defaults
+        self.screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isOverlayActive, let vm = self.activeViewModel else { return }
+                self.presentWindows(viewModel: vm)
+            }
+        }
+    }
+
+    deinit {
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
     }
 
     var currentStrictness: BreakOverlayStrictness {
@@ -95,13 +118,37 @@ final class BreakOverlayController {
             return false
         }
 
-        let delay = warningSeconds
-        if delay > 0 {
-            showPreBreakWarning(seconds: delay, viewModel: viewModel)
-        } else {
-            presentFullScreenOverlay(viewModel: viewModel)
-        }
+        triggerTransitionCountdown(
+            for: viewModel.currentSessionType,
+            viewModel: viewModel,
+            presentOverlayOnComplete: true
+        )
         return true
+    }
+
+    func triggerTransitionCountdown(
+        for targetType: SessionType,
+        viewModel: TimerViewModel,
+        presentOverlayOnComplete: Bool
+    ) {
+        cancelTransitionPill()
+
+        let delay = warningSeconds
+        if delay <= 0 {
+            if presentOverlayOnComplete && targetType != .pomodoro {
+                presentFullScreenOverlay(viewModel: viewModel, autoStarted: true)
+            } else {
+                viewModel.startFocus(suppressBreakOverlay: targetType != .pomodoro, autoStarted: true)
+            }
+            return
+        }
+
+        showTransitionCountdownPill(
+            for: targetType,
+            seconds: delay,
+            viewModel: viewModel,
+            presentOverlayOnComplete: presentOverlayOnComplete
+        )
     }
 
     func presentPreviewOverlay(viewModel: TimerViewModel) {
@@ -137,17 +184,18 @@ final class BreakOverlayController {
         }
     }
 
-    func presentFullScreenOverlay(viewModel: TimerViewModel) {
+    func presentFullScreenOverlay(viewModel: TimerViewModel, autoStarted: Bool = false) {
         closeWarningPanel()
         countdownTimer?.invalidate()
         countdownTimer = nil
 
         if viewModel.timerState != .running {
-            viewModel.startFocus(suppressBreakOverlay: true)
+            viewModel.startFocus(suppressBreakOverlay: true, autoStarted: autoStarted)
         }
 
         isOverlayActive = true
         state.isPreview = false
+        state.autoStartNextOnComplete = false
         state.phase = .active
         state.strictness = currentStrictness
         state.canSnooze = snoozesUsedThisSession < 1
@@ -158,6 +206,7 @@ final class BreakOverlayController {
     }
 
     private func presentWindows(viewModel: TimerViewModel) {
+        activeViewModel = viewModel
         closeOverlayWindows()
 
         let screens = NSScreen.screens
@@ -192,7 +241,15 @@ final class BreakOverlayController {
                             let wasPreview = self.state.isPreview
                             self.dismiss()
                             if !wasPreview {
-                                viewModel.startFocus()
+                                viewModel.startFocus(autoStarted: false)
+                            }
+                        },
+                        onStopCycle: { [weak self] in
+                            guard let self else { return }
+                            if self.state.isPreview {
+                                self.dismiss()
+                            } else {
+                                viewModel.stopCycle()
                             }
                         },
                         onDismiss: { [weak self] in
@@ -257,31 +314,48 @@ final class BreakOverlayController {
         snoozeTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self, weak viewModel] _ in
             Task { @MainActor [weak self, weak viewModel] in
                 guard let self, let viewModel else { return }
-                if self.suppressInCalls && self.callSuppression.isCallOrScreenShareActive() {
-                    return
+                guard !viewModel.autoStartGuardService.isScreenLocked else { return }
+                if viewModel.isBreakOverlayEnabled && !(self.suppressInCalls && self.callSuppression.isCallOrScreenShareActive()) {
+                    self.presentFullScreenOverlay(viewModel: viewModel, autoStarted: true)
+                } else {
+                    viewModel.startFocus(suppressBreakOverlay: true, autoStarted: true)
                 }
-                self.presentFullScreenOverlay(viewModel: viewModel)
             }
         }
         return true
     }
 
-    func showBreakComplete(viewModel: TimerViewModel) {
+    func showBreakComplete(viewModel: TimerViewModel, autoStartNext: Bool = false) {
         guard isOverlayActive else { return }
         countdownTimer?.invalidate()
-        var remaining = 10
-        state.phase = .completed(remaining)
+        countdownTimer = nil
 
-        countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+        let countdownDuration = autoStartNext ? warningSeconds : 10
+        if autoStartNext && countdownDuration <= 0 {
+            dismiss()
+            if !viewModel.autoStartGuardService.isScreenLocked {
+                viewModel.startFocus(autoStarted: true)
+            }
+            return
+        }
+
+        completionRemainingSeconds = max(1, countdownDuration)
+        state.autoStartNextOnComplete = autoStartNext
+        state.phase = .completed(completionRemainingSeconds)
+
+        countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self, weak viewModel] _ in
+            Task { @MainActor [weak self, weak viewModel] in
                 guard let self else { return }
-                remaining -= 1
-                if remaining <= 0 {
+                self.completionRemainingSeconds -= 1
+                if self.completionRemainingSeconds <= 0 {
                     self.countdownTimer?.invalidate()
                     self.countdownTimer = nil
                     self.dismiss()
+                    if autoStartNext, let viewModel, !viewModel.autoStartGuardService.isScreenLocked {
+                        viewModel.startFocus(autoStarted: true)
+                    }
                 } else {
-                    self.state.phase = .completed(remaining)
+                    self.state.phase = .completed(self.completionRemainingSeconds)
                 }
             }
         }
@@ -294,7 +368,19 @@ final class BreakOverlayController {
         closeWarningPanel()
         closeOverlayWindows()
         isOverlayActive = false
+        isTransitionCountdownActive = false
         state.isPreview = false
+        state.autoStartNextOnComplete = false
+    }
+
+    func cancelTransitionPill() {
+        snoozeTimer?.invalidate()
+        snoozeTimer = nil
+        if isTransitionCountdownActive {
+            countdownTimer?.invalidate()
+            countdownTimer = nil
+            closeWarningPanel()
+        }
     }
 
     func cancelPending() {
@@ -305,26 +391,47 @@ final class BreakOverlayController {
 
     // MARK: - Private Helpers
 
-    private func showPreBreakWarning(seconds: Int, viewModel: TimerViewModel) {
-        var remaining = seconds
-        state.isPreview = false
-        state.phase = .warning(remaining)
-        state.canSnooze = snoozesUsedThisSession < 1
+    private func showTransitionCountdownPill(
+        for targetType: SessionType,
+        seconds: Int,
+        viewModel: TimerViewModel,
+        presentOverlayOnComplete: Bool
+    ) {
+        transitionRemainingSeconds = seconds
+        let isFocusTarget = targetType == .pomodoro
 
-        let view = PreBreakWarningView(
+        isTransitionCountdownActive = true
+        state.isPreview = false
+        state.autoStartNextOnComplete = false
+        state.phase = isFocusTarget ? .focusCountdown(transitionRemainingSeconds) : .warning(transitionRemainingSeconds)
+        state.canSnooze = !isFocusTarget && snoozesUsedThisSession < 1
+
+        let view = TransitionCountdownPillView(
             timerViewModel: viewModel,
             overlayState: state,
-            onStartNow: { [weak self] in
-                self?.presentFullScreenOverlay(viewModel: viewModel)
+            onStartNow: { [weak self, weak viewModel] in
+                guard let self, let viewModel else { return }
+                self.countdownTimer?.invalidate()
+                self.countdownTimer = nil
+                self.closeWarningPanel()
+                if presentOverlayOnComplete && targetType != .pomodoro {
+                    self.presentFullScreenOverlay(viewModel: viewModel, autoStarted: false)
+                } else {
+                    viewModel.startFocus(suppressBreakOverlay: targetType != .pomodoro, autoStarted: false)
+                }
             },
-            onSnooze: { [weak self] in
-                self?.snoozeBreak(viewModel: viewModel)
+            onSnooze: isFocusTarget ? nil : { [weak self, weak viewModel] in
+                guard let self, let viewModel else { return }
+                self.snoozeBreak(viewModel: viewModel)
+            },
+            onStop: { [weak viewModel] in
+                viewModel?.stopCycle()
             }
         )
 
         let hosting = NSHostingController(rootView: view)
         hosting.sizingOptions = []
-        let panelWidth: CGFloat = 340
+        let panelWidth: CGFloat = 396
         let panelHeight: CGFloat = 54
         let screenFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
         let origin = NSPoint(
@@ -353,13 +460,21 @@ final class BreakOverlayController {
         countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self, weak viewModel] _ in
             Task { @MainActor [weak self, weak viewModel] in
                 guard let self, let viewModel else { return }
-                remaining -= 1
-                if remaining <= 0 {
+                self.transitionRemainingSeconds -= 1
+                if self.transitionRemainingSeconds <= 0 {
                     self.countdownTimer?.invalidate()
                     self.countdownTimer = nil
-                    self.presentFullScreenOverlay(viewModel: viewModel)
+                    self.closeWarningPanel()
+                    guard !viewModel.autoStartGuardService.isScreenLocked else { return }
+                    if presentOverlayOnComplete && targetType != .pomodoro {
+                        self.presentFullScreenOverlay(viewModel: viewModel, autoStarted: true)
+                    } else {
+                        viewModel.startFocus(suppressBreakOverlay: targetType != .pomodoro, autoStarted: true)
+                    }
                 } else {
-                    self.state.phase = .warning(remaining)
+                    self.state.phase = isFocusTarget
+                        ? .focusCountdown(self.transitionRemainingSeconds)
+                        : .warning(self.transitionRemainingSeconds)
                 }
             }
         }
@@ -368,6 +483,7 @@ final class BreakOverlayController {
     private func closeWarningPanel() {
         warningPanel?.close()
         warningPanel = nil
+        isTransitionCountdownActive = false
     }
 
     private func closeOverlayWindows() {
@@ -403,7 +519,11 @@ final class BreakOverlayController {
             }
 
             if case .completed = self.state.phase {
-                self.dismiss()
+                if self.state.autoStartNextOnComplete && !self.state.isPreview {
+                    viewModel.stopCycle()
+                } else {
+                    self.dismiss()
+                }
                 return nil
             }
 
@@ -419,27 +539,35 @@ final class BreakOverlayController {
     }
 }
 
-// MARK: - Pre-Break Warning HUD Pill
+// MARK: - Transition Countdown HUD Pill
 
-struct PreBreakWarningView: View {
+struct TransitionCountdownPillView: View {
     @State var timerViewModel: TimerViewModel
     @State var overlayState: BreakOverlayState
     let onStartNow: () -> Void
-    let onSnooze: () -> Void
+    let onSnooze: (() -> Void)?
+    let onStop: () -> Void
 
     private var accent: Color {
-        FocusBarTheme.accent(for: timerViewModel.currentSessionType)
+        if case .focusCountdown = overlayState.phase {
+            return FocusBarTheme.focusAccent
+        }
+        return FocusBarTheme.accent(for: timerViewModel.currentSessionType)
     }
 
     private var countdownText: String {
-        if case .warning(let sec) = overlayState.phase {
-            return "Break in \(sec)s"
+        switch overlayState.phase {
+        case .warning(let sec):
+            return "Starting Break in \(sec)s"
+        case .focusCountdown(let sec):
+            return "Starting Focus in \(sec)s"
+        case .active, .completed:
+            return "Starting soon"
         }
-        return "Break starting"
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Circle()
                 .fill(accent)
                 .frame(width: 8, height: 8)
@@ -447,21 +575,37 @@ struct PreBreakWarningView: View {
             Text(countdownText)
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .monospacedDigit()
+                .lineLimit(1)
                 .foregroundStyle(.white)
 
             Spacer(minLength: 4)
 
-            if overlayState.canSnooze {
+            if case .warning = overlayState.phase, overlayState.canSnooze, let onSnooze {
                 Button("+5m") {
                     onSnooze()
                 }
                 .buttonStyle(.plain)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(Color.white.opacity(0.12), in: Capsule())
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityLabel("Snooze break 5 minutes")
             }
+
+            Button("Stop") {
+                onStop()
+            }
+            .buttonStyle(.plain)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.12), in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel("Stop cycle")
+            .accessibilityHint("Cancels the countdown and returns to idle Focus")
 
             Button("Start Now") {
                 onStartNow()
@@ -472,10 +616,12 @@ struct PreBreakWarningView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .background(accent, in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel("Start now")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .frame(width: 340, height: 54)
+        .frame(width: 396, height: 54)
         .background(
             Capsule()
                 .fill(Color(nsColor: .windowBackgroundColor).opacity(0.92))
@@ -495,11 +641,12 @@ struct BreakOverlayView: View {
     let onSnooze: () -> Void
     let onSkipBreak: () -> Void
     let onStartNextFocus: () -> Void
+    let onStopCycle: () -> Void
     let onDismiss: () -> Void
 
     @State private var holdProgress: CGFloat = 0
     @State private var isHoldingSkip = false
-    @State private var holdTimer: Timer?
+    @State private var holdTask: Task<Void, Never>?
 
     private var displayedSessionType: SessionType {
         overlayState.isPreview ? .shortBreak : timerViewModel.currentSessionType
@@ -555,8 +702,8 @@ struct BreakOverlayView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onDisappear {
-            holdTimer?.invalidate()
-            holdTimer = nil
+            holdTask?.cancel()
+            holdTask = nil
         }
     }
 
@@ -714,25 +861,24 @@ struct BreakOverlayView: View {
         guard !isHoldingSkip else { return }
         isHoldingSkip = true
         holdProgress = 0
-        let step: TimeInterval = 0.05
-        let total: TimeInterval = 3.0
-        holdTimer?.invalidate()
-        holdTimer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { _ in
-            Task { @MainActor in
-                holdProgress = min(1.0, holdProgress + CGFloat(step / total))
-                if holdProgress >= 1.0 {
-                    holdTimer?.invalidate()
-                    holdTimer = nil
-                    isHoldingSkip = false
-                    onSkipBreak()
-                }
+        holdTask?.cancel()
+        holdTask = Task { @MainActor in
+            let stepMs: UInt64 = 50
+            let totalSteps = 60 // 3.0s
+            for step in 1...totalSteps {
+                try? await Task.sleep(for: .milliseconds(stepMs))
+                guard !Task.isCancelled else { return }
+                holdProgress = CGFloat(step) / CGFloat(totalSteps)
             }
+            guard !Task.isCancelled else { return }
+            isHoldingSkip = false
+            onSkipBreak()
         }
     }
 
     private func cancelHoldToSkip() {
-        holdTimer?.invalidate()
-        holdTimer = nil
+        holdTask?.cancel()
+        holdTask = nil
         isHoldingSkip = false
         withAnimation(.easeOut(duration: 0.2)) {
             holdProgress = 0
@@ -754,22 +900,37 @@ struct BreakOverlayView: View {
                 .foregroundStyle(.white.opacity(0.76))
 
             HStack(spacing: 12) {
-                Button("Dismiss") {
-                    onDismiss()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+                if overlayState.autoStartNextOnComplete {
+                    Button("Stop") {
+                        onStopCycle()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
 
-                Button("Start Next Focus") {
-                    onStartNextFocus()
+                    Button("Start Now") {
+                        onStartNextFocus()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(FocusBarTheme.focusAccent)
+                    .controlSize(.large)
+                } else {
+                    Button("Dismiss") {
+                        onDismiss()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+
+                    Button("Start Next Focus") {
+                        onStartNextFocus()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(FocusBarTheme.focusAccent)
+                    .controlSize(.large)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(FocusBarTheme.focusAccent)
-                .controlSize(.large)
             }
             .padding(.top, 4)
 
-            Text("Closing in \(autoDismissSeconds)s")
+            Text(overlayState.autoStartNextOnComplete ? "Starting Focus in \(autoDismissSeconds)s" : "Closing in \(autoDismissSeconds)s")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.5))
@@ -808,10 +969,16 @@ struct SecondaryBreakOverlayView: View {
                     .tracking(1.6)
                     .foregroundStyle(accent)
 
-                if case .completed = overlayState.phase {
+                if case .completed(let remaining) = overlayState.phase {
                     Text("Break Complete")
                         .font(.system(size: 36, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
+                    if overlayState.autoStartNextOnComplete {
+                        Text("Starting Focus in \(remaining)s")
+                            .font(.subheadline)
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
                 } else {
                     Text(displayedTime)
                         .font(.system(size: 64, weight: .semibold, design: .rounded))

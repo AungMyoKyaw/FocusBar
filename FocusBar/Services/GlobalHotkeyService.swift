@@ -6,10 +6,10 @@ final class GlobalHotkeyService {
     var onReset: (() -> Void)?
     var onSkip: (() -> Void)?
 
-    private var eventHandlerRef: EventHandlerRef?
-    private var startPauseRef: EventHotKeyRef?
-    private var resetRef: EventHotKeyRef?
-    private var skipRef: EventHotKeyRef?
+    nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
+    nonisolated(unsafe) private var startPauseRef: EventHotKeyRef?
+    nonisolated(unsafe) private var resetRef: EventHotKeyRef?
+    nonisolated(unsafe) private var skipRef: EventHotKeyRef?
     private var isRegistered = false
 
     private static let signature: OSType = 0x46424152 // 'FBAR'
@@ -97,6 +97,9 @@ final class GlobalHotkeyService {
     }
 
     deinit {
-        unregister()
+        if let startPauseRef { UnregisterEventHotKey(startPauseRef) }
+        if let resetRef { UnregisterEventHotKey(resetRef) }
+        if let skipRef { UnregisterEventHotKey(skipRef) }
+        if let eventHandlerRef { RemoveEventHandler(eventHandlerRef) }
     }
 }

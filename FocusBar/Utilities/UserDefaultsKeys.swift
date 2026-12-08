@@ -42,6 +42,7 @@ enum UserDefaultsKeys {
     static let idleDetectionEnabled = "focusBar.integrations.idleDetectionEnabled"
     static let idleThresholdMinutes = "focusBar.integrations.idleThresholdMinutes"
     static let distractionGuardEnabled = "focusBar.integrations.distractionGuardEnabled"
+    static let distractionGuardMode = "focusBar.integrations.distractionGuardMode"
     static let blockedBundleIDs = "focusBar.integrations.blockedBundleIDs"
 
     static let currentXP = "focusBar.gamification.currentXP"
@@ -190,6 +191,31 @@ enum FloatingWidgetSize: String, CaseIterable, Codable {
         case .micro: return CGSize(width: 56, height: 56)
         case .compact: return CGSize(width: 224, height: 54)
         case .expanded: return CGSize(width: 176, height: 204)
+        }
+    }
+}
+
+enum DistractionGuardMode: String, CaseIterable, Codable, Sendable {
+    case nudge
+    case shield
+    case autoHide
+
+    var displayName: String {
+        switch self {
+        case .nudge: return "Notification Nudge"
+        case .shield: return "Focus Shield"
+        case .autoHide: return "Shield + Auto-Hide"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .nudge:
+            return "Sends a gentle notification reminder when a distracting app activates."
+        case .shield:
+            return "Shows a floating Stay Focused shield with Return to Focus and Allow 2m."
+        case .autoHide:
+            return "Automatically hides the distracting app and shows the Focus Shield."
         }
     }
 }

@@ -12,8 +12,8 @@ final class BreakOverlayTests: XCTestCase {
     private var testDefaults: UserDefaults!
     private var suiteName: String!
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
+        try await super.setUp()
         suiteName = "BreakOverlayTests.\(UUID().uuidString)"
         testDefaults = UserDefaults(suiteName: suiteName)!
         testDefaults.set(0, forKey: UserDefaultsKeys.breakOverlayWarningSeconds)
@@ -21,10 +21,10 @@ final class BreakOverlayTests: XCTestCase {
         testDefaults.set(BreakOverlayStrictness.friction.rawValue, forKey: UserDefaultsKeys.breakOverlayStrictness)
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         testDefaults.removePersistentDomain(forName: suiteName)
         testDefaults = nil
-        super.tearDown()
+        try await super.tearDown()
     }
 
     func testStrictnessDisplayNames() {
@@ -127,5 +127,36 @@ final class BreakOverlayTests: XCTestCase {
 
         guardService.startMonitoring(blockedBundleIDs: [])
         XCTAssertFalse(guardService.isMonitoring)
+    }
+
+    func testShowBreakCompleteAutoStartNextSetsPhaseAndStopCycleDismissesOverlay() {
+        testDefaults.set(10, forKey: UserDefaultsKeys.breakOverlayWarningSeconds)
+        testDefaults.set(true, forKey: UserDefaultsKeys.breakOverlayEnabled)
+
+        let controller = BreakOverlayController(
+            callSuppression: MockCallSuppression(active: false),
+            defaults: testDefaults
+        )
+        let timerService = TimerService(defaults: testDefaults, debounceInterval: 0)
+        let timerVM = TimerViewModel(
+            timerService: timerService,
+            breakOverlayController: controller,
+            defaults: testDefaults
+        )
+        timerService.completedPomodorosInCycle = 2
+        timerVM.selectSessionType(.shortBreak)
+        controller.presentFullScreenOverlay(viewModel: timerVM)
+
+        XCTAssertTrue(controller.isOverlayActive)
+        controller.showBreakComplete(viewModel: timerVM, autoStartNext: true)
+        XCTAssertEqual(controller.state.phase, .completed(10))
+        XCTAssertTrue(controller.state.autoStartNextOnComplete)
+
+        timerVM.stopCycle()
+        XCTAssertFalse(controller.isOverlayActive)
+        XCTAssertFalse(controller.state.autoStartNextOnComplete)
+        XCTAssertEqual(timerVM.timerState, .idle)
+        XCTAssertEqual(timerVM.currentSessionType, .pomodoro)
+        XCTAssertEqual(timerVM.completedPomodorosInCycle, 2)
     }
 }

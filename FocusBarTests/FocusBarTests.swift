@@ -41,7 +41,7 @@ struct TimerServiceTests {
 
         let service = TimerService(defaults: defaults, debounceInterval: 0)
         var completionCalled = false
-        service.onSessionComplete = { _, _ in
+        service.onSessionComplete = { _ in
             completionCalled = true
         }
 
@@ -397,8 +397,8 @@ struct V2FeatureTests {
 
         let service = TimerService(defaults: defaults, debounceInterval: 0)
         var completedDuration: Int?
-        service.onSessionComplete = { _, duration in
-            completedDuration = duration
+        service.onSessionComplete = { context in
+            completedDuration = context.durationSeconds
         }
 
         service.start(duration: 1)
@@ -554,3 +554,381 @@ struct V2FeatureTests {
     }
 }
 
+@MainActor
+private final class MockAutoStartGuard: AutoStartGuardChecking {
+    var isScreenLocked: Bool
+    var idleSeconds: TimeInterval
+
+    init(isScreenLocked: Bool = false, idleSeconds: TimeInterval = 0) {
+        self.isScreenLocked = isScreenLocked
+        self.idleSeconds = idleSeconds
+    }
+
+    func currentIdleSeconds() -> TimeInterval {
+        idleSeconds
+    }
+
+    func canAutoStart(
+        nextType: SessionType,
+        completedAfterWake: Bool,
+        previousBreakSeconds: Int
+    ) -> Bool {
+        guard !isScreenLocked else { return false }
+        guard !completedAfterWake else { return false }
+        if nextType == .pomodoro {
+            let maxAllowedIdle = Double(max(0, previousBreakSeconds) + AutoStartGuardService.postBreakGraceIdleSeconds)
+            if idleSeconds > maxAllowedIdle {
+                return false
+            }
+        }
+        return true
+    }
+
+    func isGhostAutoStartedFocus(wasAutoStarted: Bool, durationSeconds: Int) -> Bool {
+        guard wasAutoStarted, durationSeconds > 0 else { return false }
+        return idleSeconds >= Double(durationSeconds)
+    }
+}
+
+@MainActor
+private struct MockFlowCallSuppression: CallSuppressionChecking {
+    let active: Bool
+    func isCallOrScreenShareActive() -> Bool { active }
+}
+
+@MainActor
+struct ContinuousAutoFlowTests {
+
+    private func makeIsolatedDefaults() -> (UserDefaults, String) {
+        let suiteName = "FocusBarTests.AutoFlow.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        return (defaults, suiteName)
+    }
+
+    private func makeInMemoryContainer() throws -> ModelContainer {
+        let schema = Schema([Session.self, DailyStats.self, Achievement.self])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        return try ModelContainer(for: schema, configurations: [config])
+    }
+
+    @Test func autoStartDefaultsToTrueAndRespectsExplicitFalse() throws {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settingsVM = SettingsViewModel(defaults: defaults)
+        #expect(settingsVM.autoStartBreaks == true)
+        #expect(settingsVM.autoStartFocus == true)
+
+        let timerVM = TimerViewModel(
+            timerService: TimerService(defaults: defaults, debounceInterval: 0),
+            defaults: defaults
+        )
+        defer { timerVM.stopCycle() }
+        #expect(timerVM.shouldAutoStart(for: .shortBreak) == true)
+        #expect(timerVM.shouldAutoStart(for: .longBreak) == true)
+        #expect(timerVM.shouldAutoStart(for: .pomodoro) == true)
+
+        defaults.set(false, forKey: UserDefaultsKeys.autoStartBreaks)
+        defaults.set(false, forKey: UserDefaultsKeys.autoStartFocus)
+        let overriddenSettings = SettingsViewModel(defaults: defaults)
+        #expect(overriddenSettings.autoStartBreaks == false)
+        #expect(overriddenSettings.autoStartFocus == false)
+        #expect(timerVM.shouldAutoStart(for: .shortBreak) == false)
+        #expect(timerVM.shouldAutoStart(for: .pomodoro) == false)
+    }
+
+    @Test func autoStartBreaksFalseWithOverlayEnabledStaysIdle() throws {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        defaults.set(false, forKey: UserDefaultsKeys.autoStartBreaks)
+        defaults.set(true, forKey: UserDefaultsKeys.breakOverlayEnabled)
+        defaults.set(10, forKey: UserDefaultsKeys.breakOverlayWarningSeconds)
+
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let timerService = TimerService(defaults: defaults, debounceInterval: 0, clock: { now })
+        let overlayController = BreakOverlayController(
+            callSuppression: MockFlowCallSuppression(active: false),
+            defaults: defaults
+        )
+        let vm = TimerViewModel(
+            timerService: timerService,
+            autoStartGuardService: MockAutoStartGuard(isScreenLocked: false, idleSeconds: 0),
+            breakOverlayController: overlayController,
+            defaults: defaults
+        )
+        defer { vm.stopCycle() }
+
+        vm.startFocus(duration: 1)
+        now = now.addingTimeInterval(61)
+        timerService.tick()
+
+        #expect(vm.timerState == .idle)
+        #expect(vm.currentSessionType == .shortBreak)
+        #expect(vm.breakOverlayController.isOverlayActive == false)
+        #expect(vm.breakOverlayController.isTransitionCountdownActive == false)
+    }
+
+    @Test func autoStartGuardServiceDecisions() {
+        var idle: TimeInterval = 0
+        let guardService = AutoStartGuardService(idleSecondsProvider: { idle })
+
+        // Screen locked blocks both break and focus
+        guardService.setScreenLocked(true)
+        #expect(guardService.canAutoStart(nextType: .shortBreak, completedAfterWake: false, previousBreakSeconds: 0) == false)
+        #expect(guardService.canAutoStart(nextType: .pomodoro, completedAfterWake: false, previousBreakSeconds: 300) == false)
+        guardService.setScreenLocked(false)
+
+        // Wake after expiry blocks auto-start
+        #expect(guardService.canAutoStart(nextType: .shortBreak, completedAfterWake: true, previousBreakSeconds: 0) == false)
+        #expect(guardService.canAutoStart(nextType: .pomodoro, completedAfterWake: true, previousBreakSeconds: 300) == false)
+
+        // Normal 5m break idle (300s and boundary 600s) allows focus auto-start
+        idle = 300
+        #expect(guardService.canAutoStart(nextType: .pomodoro, completedAfterWake: false, previousBreakSeconds: 300) == true)
+        idle = 600
+        #expect(guardService.canAutoStart(nextType: .pomodoro, completedAfterWake: false, previousBreakSeconds: 300) == true)
+
+        // Extended lunch idle (> breakDuration + 300s) blocks focus auto-start
+        idle = 601
+        #expect(guardService.canAutoStart(nextType: .pomodoro, completedAfterWake: false, previousBreakSeconds: 300) == false)
+        idle = 1800
+        #expect(guardService.canAutoStart(nextType: .pomodoro, completedAfterWake: false, previousBreakSeconds: 300) == false)
+
+        // Ghost auto-started focus detection
+        idle = 1500
+        #expect(guardService.isGhostAutoStartedFocus(wasAutoStarted: true, durationSeconds: 1500) == true)
+        #expect(guardService.isGhostAutoStartedFocus(wasAutoStarted: false, durationSeconds: 1500) == false)
+        idle = 1499
+        #expect(guardService.isGhostAutoStartedFocus(wasAutoStarted: true, durationSeconds: 1500) == false)
+    }
+
+    @Test func screenLockedAndWakeAfterExpiryBlockAutoStartInViewModel() throws {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(false, forKey: UserDefaultsKeys.breakOverlayEnabled)
+        defaults.set(10, forKey: UserDefaultsKeys.breakOverlayWarningSeconds)
+
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let timerService = TimerService(defaults: defaults, debounceInterval: 0, clock: { now })
+        let mockGuard = MockAutoStartGuard(isScreenLocked: true, idleSeconds: 0)
+        let vm = TimerViewModel(
+            timerService: timerService,
+            autoStartGuardService: mockGuard,
+            breakOverlayController: BreakOverlayController(
+                callSuppression: MockFlowCallSuppression(active: false),
+                defaults: defaults
+            ),
+            defaults: defaults
+        )
+        defer { vm.stopCycle() }
+
+        vm.startFocus(duration: 1)
+        now = now.addingTimeInterval(61)
+        timerService.tick()
+
+        #expect(vm.timerState == .idle)
+        #expect(vm.currentSessionType == .shortBreak)
+        #expect(vm.breakOverlayController.isTransitionCountdownActive == false)
+
+        // Unlock screen, test wake-after-expiry
+        mockGuard.isScreenLocked = false
+        vm.startFocus(duration: 1)
+        now = now.addingTimeInterval(61)
+        timerService.tick(afterWake: true)
+
+        #expect(vm.timerState == .idle)
+        #expect(vm.currentSessionType == .pomodoro)
+        #expect(vm.breakOverlayController.isTransitionCountdownActive == false)
+    }
+
+    @Test func ghostAutoStartedFocusDiscardsSessionAndXP() throws {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let timerService = TimerService(defaults: defaults, debounceInterval: 0, clock: { now })
+        let mockGuard = MockAutoStartGuard(isScreenLocked: false, idleSeconds: 60)
+        let gamification = GamificationViewModel(defaults: defaults)
+        let vm = TimerViewModel(
+            timerService: timerService,
+            gamificationViewModel: gamification,
+            autoStartGuardService: mockGuard,
+            breakOverlayController: BreakOverlayController(
+                callSuppression: MockFlowCallSuppression(active: false),
+                defaults: defaults
+            ),
+            defaults: defaults
+        )
+        vm.modelContext = context
+        defer { vm.stopCycle() }
+
+        // Auto-started Focus with idle >= duration (60s >= 60s) should be discarded
+        vm.startFocus(duration: 1, autoStarted: true)
+        now = now.addingTimeInterval(61)
+        timerService.tick()
+
+        let sessionsAfterGhost = try context.fetch(FetchDescriptor<Session>())
+        #expect(sessionsAfterGhost.isEmpty)
+        #expect(gamification.currentXP == 0)
+        #expect(vm.completedPomodorosInCycle == 0)
+        #expect(vm.timerState == .idle)
+        #expect(vm.currentSessionType == .pomodoro)
+        #expect(vm.breakOverlayController.isTransitionCountdownActive == false)
+
+        // Manual Focus with idle >= duration should still be logged normally
+        vm.startFocus(duration: 1, autoStarted: false)
+        now = now.addingTimeInterval(61)
+        timerService.tick()
+
+        let sessionsAfterManual = try context.fetch(FetchDescriptor<Session>())
+        #expect(sessionsAfterManual.count == 1)
+        #expect(gamification.currentXP > 0)
+        #expect(vm.completedPomodorosInCycle == 1)
+    }
+
+    @Test func symmetricGraceCountdownAndStopCyclePreservesCycleCount() throws {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(false, forKey: UserDefaultsKeys.breakOverlayEnabled)
+        defaults.set(10, forKey: UserDefaultsKeys.breakOverlayWarningSeconds)
+
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let timerService = TimerService(defaults: defaults, debounceInterval: 0, clock: { now })
+        let overlayController = BreakOverlayController(
+            callSuppression: MockFlowCallSuppression(active: false),
+            defaults: defaults
+        )
+        let vm = TimerViewModel(
+            timerService: timerService,
+            autoStartGuardService: MockAutoStartGuard(isScreenLocked: false, idleSeconds: 10),
+            breakOverlayController: overlayController,
+            defaults: defaults
+        )
+        defer { vm.stopCycle() }
+
+        // Focus -> Break triggers .warning(10) transition pill
+        vm.startFocus(duration: 1)
+        now = now.addingTimeInterval(61)
+        timerService.tick()
+
+        #expect(vm.currentSessionType == .shortBreak)
+        #expect(vm.completedPomodorosInCycle == 1)
+        #expect(vm.breakOverlayController.isTransitionCountdownActive == true)
+        #expect(vm.breakOverlayController.state.phase == .warning(10))
+
+        // Start break, complete break -> triggers .focusCountdown(10) transition pill
+        vm.startFocus(duration: 1)
+        now = now.addingTimeInterval(61)
+        timerService.tick()
+
+        #expect(vm.currentSessionType == .pomodoro)
+        #expect(vm.breakOverlayController.isTransitionCountdownActive == true)
+        #expect(vm.breakOverlayController.state.phase == .focusCountdown(10))
+
+        // Complete a second focus, then stopCycle() during break
+        vm.startFocus(duration: 1)
+        now = now.addingTimeInterval(61)
+        timerService.tick()
+        #expect(vm.completedPomodorosInCycle == 2)
+
+        vm.startFocus(duration: 1)
+        #expect(vm.timerState == .running)
+        #expect(vm.currentSessionType == .shortBreak)
+
+        vm.stopCycle()
+        #expect(vm.timerState == .idle)
+        #expect(vm.currentSessionType == .pomodoro)
+        #expect(vm.remainingSeconds == 0)
+        #expect(vm.breakOverlayController.isOverlayActive == false)
+        #expect(vm.breakOverlayController.isTransitionCountdownActive == false)
+        #expect(vm.completedPomodorosInCycle == 2)
+    }
+}
+
+
+
+
+@Suite("V2.1 Stabilization Tests")
+@MainActor
+struct V21StabilizationTests {
+
+    @Test func systemIdleTimeReturnsValidNonNegativeDuration() {
+        let hid = SystemIdleTime.seconds()
+        let fallback = SystemIdleTime.cgEventFallbackIdleSeconds()
+        #expect(hid >= 0 && hid.isFinite)
+        #expect(fallback >= 0 && fallback.isFinite)
+    }
+
+    @Test func idleMonitorFiresOnlyAfterReturningFromThreshold() {
+        var simulatedIdle: TimeInterval = 10
+        let monitor = IdleMonitorService(idleSecondsProvider: { simulatedIdle })
+        var reportedAway: Int?
+        monitor.onReturnFromIdle = { reportedAway = $0 }
+
+        // Below threshold -> no callback
+        monitor.checkIdle(thresholdSeconds: 300)
+        #expect(reportedAway == nil)
+
+        // Exceeds threshold -> tracked, not yet returned
+        simulatedIdle = 420
+        monitor.checkIdle(thresholdSeconds: 300)
+        #expect(reportedAway == nil)
+
+        // User returns (keyboard/mouse activity resets idle to 2s)
+        simulatedIdle = 2
+        monitor.checkIdle(thresholdSeconds: 300)
+        #expect(reportedAway == 420)
+    }
+
+    @Test func distractionGuardSnoozeAndModePersistence() {
+        let suite = "V21StabilizationTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = SettingsViewModel(defaults: defaults)
+        #expect(settings.distractionGuardMode == DistractionGuardMode.shield.rawValue)
+
+        settings.distractionGuardMode = DistractionGuardMode.autoHide.rawValue
+        #expect(defaults.string(forKey: UserDefaultsKeys.distractionGuardMode) == DistractionGuardMode.autoHide.rawValue)
+
+        let guardService = DistractionGuardService()
+        guardService.startMonitoring(blockedBundleIDs: ["com.example.chat"], mode: .shield, taskTitle: "Deep Work")
+        #expect(guardService.isMonitoring)
+        #expect(guardService.mode == .shield)
+        #expect(!guardService.isSnoozed(bundleID: "com.example.chat"))
+
+        guardService.snooze(bundleID: "com.example.chat", duration: 120)
+        #expect(guardService.isSnoozed(bundleID: "com.example.chat"))
+        #expect(!guardService.isSnoozed(bundleID: "com.example.chat", now: Date().addingTimeInterval(180)))
+        guardService.stopMonitoring()
+        #expect(!guardService.isMonitoring)
+    }
+
+    @Test func soundServiceHandlesOffAndVolumeUpdatesSafely() {
+        let sound = SoundService()
+        sound.updateAmbientVolume(1.5)
+        sound.updateAmbientVolume(-0.2)
+        sound.startAmbient(mode: .off, volume: 0.5)
+        #expect(!sound.isAmbientRunning)
+        sound.stopAmbient()
+        #expect(!sound.isAmbientRunning)
+    }
+
+    @Test func commandBridgeWaitReturnsNilWhenUnsetAndResolvesWhenSet() async {
+        let bridge = FocusBarCommandBridge.shared
+        let previous = bridge.timerViewModel
+        defer { bridge.timerViewModel = previous }
+
+        bridge.timerViewModel = nil
+        let missing = await bridge.waitForTimerViewModel(timeoutSeconds: 0.08)
+        #expect(missing == nil)
+
+        let vm = TimerViewModel()
+        bridge.timerViewModel = vm
+        let resolved = await bridge.waitForTimerViewModel(timeoutSeconds: 0.2)
+        #expect(resolved === vm)
+    }
+}

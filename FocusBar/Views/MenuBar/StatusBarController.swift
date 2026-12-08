@@ -42,6 +42,7 @@ final class StatusBarController: NSObject {
     private let popover: NSPopover
     private let timerViewModel: TimerViewModel
     private let defaults: UserDefaults
+    private let onOpenWindow: (String) -> Void
 
     private let monospacedFont = NSFont.monospacedDigitSystemFont(
         ofSize: NSFont.systemFontSize(for: .regular),
@@ -54,6 +55,8 @@ final class StatusBarController: NSObject {
     private var lastTitle: String?
     private var lastImageKey: String?
     private var lastModeKey: String?
+    private var lastObservedDisplayMode: MenuBarDisplayMode = .timerText
+    private var lastObservedShowEndTime: Bool = false
     private var observationGeneration: Int = 0
 
     private weak var observedWindow: NSWindow?
@@ -68,6 +71,7 @@ final class StatusBarController: NSObject {
     ) {
         self.timerViewModel = timerViewModel
         self.defaults = defaults
+        self.onOpenWindow = onOpenWindow
         self.statusItem = NSStatusBar.system.statusItem(withLength: StatusBarLayoutMetrics.iconLength)
 
         let popover = NSPopover()
@@ -82,7 +86,7 @@ final class StatusBarController: NSObject {
 
         if let button = statusItem.button {
             button.target = self
-            button.action = #selector(togglePopover(_:))
+            button.action = #selector(handleStatusItemClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.imagePosition = .imageOnly
         }
@@ -97,6 +101,8 @@ final class StatusBarController: NSObject {
             }
         }
 
+        lastObservedDisplayMode = currentDisplayMode()
+        lastObservedShowEndTime = defaults.bool(forKey: UserDefaultsKeys.showEndTimeInMenuBar)
         render(force: true)
         startObservationTracking()
     }
@@ -116,7 +122,22 @@ final class StatusBarController: NSObject {
         }
     }
 
-    @objc private func togglePopover(_ sender: AnyObject?) {
+    @objc private func handleStatusItemClick(_ sender: AnyObject?) {
+        guard let event = NSApp.currentEvent else {
+            togglePopover(sender)
+            return
+        }
+        let isRightClick = event.type == .rightMouseUp
+            || (event.type == .leftMouseUp && event.modifierFlags.contains(.control))
+        if isRightClick {
+            closePopover()
+            showContextMenu()
+        } else {
+            togglePopover(sender)
+        }
+    }
+
+    private func togglePopover(_ sender: AnyObject?) {
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(sender)
@@ -124,6 +145,77 @@ final class StatusBarController: NSObject {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func showContextMenu() {
+        let menu = NSMenu()
+
+        if timerViewModel.isOvertime {
+            menu.addItem(makeMenuItem("Finish & Log", action: #selector(menuFinishOvertime)))
+            menu.addItem(makeMenuItem("Stop Cycle", action: #selector(menuStopCycle)))
+        } else if timerViewModel.timerState == .idle {
+            menu.addItem(makeMenuItem("Start \(timerViewModel.currentSessionType.displayName)", action: #selector(menuStartOrToggle)))
+            if timerViewModel.breakOverlayController.isTransitionCountdownActive {
+                menu.addItem(makeMenuItem("Stop Cycle", action: #selector(menuStopCycle)))
+            }
+        } else {
+            let toggleTitle = timerViewModel.timerState == .running ? "Pause" : "Resume"
+            menu.addItem(makeMenuItem(toggleTitle, action: #selector(menuStartOrToggle)))
+            menu.addItem(makeMenuItem("Extend +5m", action: #selector(menuExtendFive)))
+            menu.addItem(makeMenuItem("Skip Session", action: #selector(menuSkip)))
+            menu.addItem(makeMenuItem("Stop Cycle", action: #selector(menuStopCycle)))
+        }
+
+        menu.addItem(.separator())
+
+        let ambientMenu = NSMenu()
+        for mode in AmbientSoundMode.allCases {
+            let item = NSMenuItem(title: mode.displayName, action: #selector(menuSelectAmbient(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode.rawValue
+            item.state = timerViewModel.ambientSoundMode == mode ? .on : .off
+            ambientMenu.addItem(item)
+        }
+        let ambientRoot = NSMenuItem(title: "Ambient Sound", action: nil, keyEquivalent: "")
+        ambientRoot.submenu = ambientMenu
+        menu.addItem(ambientRoot)
+
+        let floatTitle = timerViewModel.isFloatingTimerVisible ? "Hide Floating Widget" : "Show Floating Widget"
+        menu.addItem(makeMenuItem(floatTitle, action: #selector(menuToggleFloating)))
+
+        menu.addItem(.separator())
+        menu.addItem(makeMenuItem("Statistics...", action: #selector(menuOpenStats)))
+        menu.addItem(makeMenuItem("Achievements...", action: #selector(menuOpenAchievements)))
+        menu.addItem(makeMenuItem("Settings...", action: #selector(menuOpenSettings), keyEquivalent: ","))
+        menu.addItem(.separator())
+        menu.addItem(makeMenuItem("Quit FocusBar", action: #selector(menuQuit), keyEquivalent: "q"))
+
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    private func makeMenuItem(_ title: String, action: Selector, keyEquivalent: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
+        item.target = self
+        return item
+    }
+
+    @objc private func menuStartOrToggle() { timerViewModel.togglePauseResume() }
+    @objc private func menuFinishOvertime() { timerViewModel.completeOvertimeSession() }
+    @objc private func menuExtendFive() { timerViewModel.extendActiveSession(by: 5) }
+    @objc private func menuSkip() { timerViewModel.skip() }
+    @objc private func menuStopCycle() { timerViewModel.stopCycle() }
+    @objc private func menuToggleFloating() { timerViewModel.toggleFloatingTimer() }
+    @objc private func menuOpenStats() { onOpenWindow("stats") }
+    @objc private func menuOpenAchievements() { onOpenWindow("achievements") }
+    @objc private func menuOpenSettings() { onOpenWindow("settings") }
+    @objc private func menuQuit() { NSApplication.shared.terminate(nil) }
+    @objc private func menuSelectAmbient(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String,
+           let mode = AmbientSoundMode(rawValue: raw) {
+            timerViewModel.ambientSoundMode = mode
         }
     }
 
@@ -160,6 +252,13 @@ final class StatusBarController: NSObject {
     }
 
     private func handleDefaultsChange() {
+        let mode = currentDisplayMode()
+        let showEndTime = defaults.bool(forKey: UserDefaultsKeys.showEndTimeInMenuBar)
+        guard mode != lastObservedDisplayMode || showEndTime != lastObservedShowEndTime else {
+            return
+        }
+        lastObservedDisplayMode = mode
+        lastObservedShowEndTime = showEndTime
         render(force: true)
         startObservationTracking()
     }

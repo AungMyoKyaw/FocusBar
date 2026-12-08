@@ -10,8 +10,13 @@ struct SettingsView: View {
     @State private var dataError: AppError?
     @State private var dataStatusMessage: String?
     @State private var confirmingReset = false
+    @State private var showingAppPicker = false
     private let exportService = ExportService()
-    private let soundService = SoundService()
+    private let fallbackSoundService = SoundService()
+
+    private var activeSoundService: SoundService {
+        timerViewModel?.soundService ?? fallbackSoundService
+    }
 
     var body: some View {
         TabView {
@@ -34,6 +39,16 @@ struct SettingsView: View {
         .onAppear {
             viewModel.reloadFromDefaults()
         }
+        .sheet(isPresented: $showingAppPicker) {
+            DistractionAppPickerSheet(blockedBundleIDs: $viewModel.blockedBundleIDs)
+        }
+    }
+
+    private var parsedBlockedBundleIDs: [String] {
+        viewModel.blockedBundleIDs
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
     }
 
     // MARK: - Timer
@@ -96,6 +111,9 @@ struct SettingsView: View {
                     .monospacedDigit()
                 Toggle("Auto-start breaks", isOn: $viewModel.autoStartBreaks)
                 Toggle("Auto-start focus sessions", isOn: $viewModel.autoStartFocus)
+                Text("Auto-start pauses automatically when your Mac is locked, asleep, or idle.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle("Overtime mode (count up past 00:00)", isOn: $viewModel.overtimeEnabled)
             }
 
@@ -142,7 +160,7 @@ struct SettingsView: View {
                     }
                     Button("Preview") {
                         let sound = ChimeSound(rawValue: viewModel.focusEndSound) ?? .glass
-                        soundService.playChime(sound, volume: Float(viewModel.soundVolume))
+                        activeSoundService.playChime(sound, volume: Float(viewModel.soundVolume))
                     }
                     .controlSize(.small)
                 }
@@ -155,7 +173,7 @@ struct SettingsView: View {
                     }
                     Button("Preview") {
                         let sound = ChimeSound(rawValue: viewModel.breakEndSound) ?? .ping
-                        soundService.playChime(sound, volume: Float(viewModel.soundVolume))
+                        activeSoundService.playChime(sound, volume: Float(viewModel.soundVolume))
                     }
                     .controlSize(.small)
                 }
@@ -211,11 +229,34 @@ struct SettingsView: View {
                 Toggle("Detect away/idle time during focus", isOn: $viewModel.idleDetectionEnabled)
                 Stepper("Idle threshold: \(viewModel.idleThresholdMinutes) min", value: $viewModel.idleThresholdMinutes, in: 1...30)
                     .monospacedDigit()
-                Toggle("Nudge when distracting apps activate", isOn: $viewModel.distractionGuardEnabled)
-                TextField("Blocked bundle IDs (comma-separated)", text: $viewModel.blockedBundleIDs)
-                Text("Example: com.tinyspeck.slackmacgap, com.hnc.Discord")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Toggle("Guard against distracting apps during focus", isOn: $viewModel.distractionGuardEnabled)
+                if viewModel.distractionGuardEnabled {
+                    Picker("Enforcement", selection: $viewModel.distractionGuardMode) {
+                        ForEach(DistractionGuardMode.allCases, id: \.rawValue) { mode in
+                            Text(mode.displayName).tag(mode.rawValue)
+                        }
+                    }
+                    let selectedGuardMode = DistractionGuardMode(rawValue: viewModel.distractionGuardMode) ?? .shield
+                    Text(selectedGuardMode.description)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    HStack {
+                        let count = parsedBlockedBundleIDs.count
+                        Text(count == 0 ? "No apps selected" : "\(count) app\(count == 1 ? "" : "s") guarded")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Choose Apps...") {
+                            showingAppPicker = true
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    TextField("Custom bundle IDs (comma-separated)", text: $viewModel.blockedBundleIDs)
+                        .font(.caption)
+                }
             }
         }
         .formStyle(.grouped)

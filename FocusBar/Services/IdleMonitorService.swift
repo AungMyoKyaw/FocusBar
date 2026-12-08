@@ -1,13 +1,18 @@
 import Foundation
-import CoreGraphics
 
+@MainActor
 final class IdleMonitorService {
     var onReturnFromIdle: ((Int) -> Void)?
 
-    private var timer: Timer?
+    private let idleSecondsProvider: () -> TimeInterval
+    nonisolated(unsafe) private var timer: Timer?
     private var currentThresholdMinutes: Int?
     private var wasIdleBeyondThreshold = false
     private var maxObservedIdleSeconds: TimeInterval = 0
+
+    init(idleSecondsProvider: @escaping () -> TimeInterval = SystemIdleTime.seconds) {
+        self.idleSecondsProvider = idleSecondsProvider
+    }
 
     func startMonitoring(thresholdMinutes: Int) {
         let clamped = max(1, thresholdMinutes)
@@ -21,7 +26,9 @@ final class IdleMonitorService {
         maxObservedIdleSeconds = 0
 
         timer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
-            self?.checkIdle(thresholdSeconds: thresholdSeconds)
+            Task { @MainActor [weak self] in
+                self?.checkIdle(thresholdSeconds: thresholdSeconds)
+            }
         }
     }
 
@@ -33,9 +40,8 @@ final class IdleMonitorService {
         maxObservedIdleSeconds = 0
     }
 
-    private func checkIdle(thresholdSeconds: TimeInterval) {
-        let anyInput = CGEventType(rawValue: ~0) ?? .mouseMoved
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+    func checkIdle(thresholdSeconds: TimeInterval) {
+        let idle = idleSecondsProvider()
         if idle >= thresholdSeconds {
             wasIdleBeyondThreshold = true
             maxObservedIdleSeconds = max(maxObservedIdleSeconds, idle)
@@ -48,6 +54,6 @@ final class IdleMonitorService {
     }
 
     deinit {
-        stopMonitoring()
+        timer?.invalidate()
     }
 }

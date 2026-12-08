@@ -11,8 +11,9 @@ final class NotificationService {
 
     func checkAuthorization() {
         UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let authorized = settings.authorizationStatus == .authorized
             DispatchQueue.main.async {
-                self.isAuthorized = settings.authorizationStatus == .authorized
+                self.isAuthorized = authorized
             }
         }
     }
@@ -97,6 +98,18 @@ final class NotificationService {
         content.sound = nil
 
         let request = UNNotificationRequest(identifier: "focusbar.guard.\(appName)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    func sendAutoFlowPausedWhileAway(reason: String? = nil) {
+        guard bannersAllowed else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Auto-Flow Paused"
+        content.body = reason ?? "Paused while away. Start your next session when you're back."
+        content.sound = nil
+
+        let request = UNNotificationRequest(identifier: "focusbar.autoflow.paused", content: content, trigger: nil)
+        LoggingService.logInfo("Sending notification: \(content.title)", category: .timer)
         UNUserNotificationCenter.current().add(request)
     }
 }

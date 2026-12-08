@@ -4,12 +4,15 @@ import AppKit
 
 @MainActor
 final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
+    static weak var shared: FocusBarAppDelegate?
+
     private var sharedModelContainer: ModelContainer!
     private var timerViewModel: TimerViewModel!
     private var statusBarController: StatusBarController?
     private var managedWindows: [String: NSWindow] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.shared = self
         UserDefaults.standard.register(defaults: [
             UserDefaultsKeys.pomodoroDuration: Constants.defaultPomodoroDuration,
             UserDefaultsKeys.shortBreakDuration: Constants.defaultShortBreakDuration,
@@ -24,8 +27,8 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             UserDefaultsKeys.ambientSoundMode: AmbientSoundMode.off.rawValue,
             UserDefaultsKeys.ambientVolume: 0.35,
             UserDefaultsKeys.autoStartNextSession: false,
-            UserDefaultsKeys.autoStartBreaks: false,
-            UserDefaultsKeys.autoStartFocus: false,
+            UserDefaultsKeys.autoStartBreaks: true,
+            UserDefaultsKeys.autoStartFocus: true,
             UserDefaultsKeys.overtimeEnabled: false,
             UserDefaultsKeys.breakOverlayEnabled: true,
             UserDefaultsKeys.breakOverlayStrictness: BreakOverlayStrictness.friction.rawValue,
@@ -37,6 +40,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             UserDefaultsKeys.idleDetectionEnabled: false,
             UserDefaultsKeys.idleThresholdMinutes: Constants.defaultIdleThresholdMinutes,
             UserDefaultsKeys.distractionGuardEnabled: false,
+            UserDefaultsKeys.distractionGuardMode: DistractionGuardMode.shield.rawValue,
             UserDefaultsKeys.blockedBundleIDs: "",
             UserDefaultsKeys.showEndTimeInMenuBar: false,
             UserDefaultsKeys.menuBarDisplayMode: MenuBarDisplayMode.timerText.rawValue,
@@ -190,7 +194,28 @@ struct FocusBarApp: App {
 
     var body: some Scene {
         Settings {
-            EmptyView()
+            SettingsRedirectView()
         }
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings...") {
+                    FocusBarAppDelegate.shared?.openWindow(id: "settings")
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+        }
+    }
+}
+
+private struct SettingsRedirectView: View {
+    var body: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .onAppear {
+                NSApp.windows
+                    .first(where: { $0.identifier?.rawValue.contains("Settings") == true })?
+                    .close()
+                FocusBarAppDelegate.shared?.openWindow(id: "settings")
+            }
     }
 }

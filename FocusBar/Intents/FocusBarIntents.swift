@@ -7,11 +7,22 @@ final class FocusBarCommandBridge {
     weak var timerViewModel: TimerViewModel?
 
     private init() {}
+
+    func waitForTimerViewModel(timeoutSeconds: Double = 2.0) async -> TimerViewModel? {
+        if let vm = timerViewModel { return vm }
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+            if let vm = timerViewModel { return vm }
+        }
+        return timerViewModel
+    }
 }
 
 struct StartFocusIntent: AppIntent {
-    static var title: LocalizedStringResource = "Start Focus Session"
-    static var description = IntentDescription("Starts a FocusBar Pomodoro focus session, optionally with a custom duration and task name.")
+    static let title: LocalizedStringResource = "Start Focus Session"
+    static let description = IntentDescription("Starts a FocusBar Pomodoro focus session, optionally with a custom duration and task name.")
+    static let openAppWhenRun: Bool = true
 
     @Parameter(title: "Duration (Minutes)")
     var durationMinutes: Int?
@@ -21,7 +32,7 @@ struct StartFocusIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let vm = FocusBarCommandBridge.shared.timerViewModel else {
+        guard let vm = await FocusBarCommandBridge.shared.waitForTimerViewModel() else {
             return .result(dialog: "FocusBar is not ready yet.")
         }
         if let task, !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -38,12 +49,13 @@ struct StartFocusIntent: AppIntent {
 }
 
 struct PauseResumeFocusIntent: AppIntent {
-    static var title: LocalizedStringResource = "Pause or Resume Focus"
-    static var description = IntentDescription("Toggles pause/resume on the active FocusBar session.")
+    static let title: LocalizedStringResource = "Pause or Resume Focus"
+    static let description = IntentDescription("Toggles pause/resume on the active FocusBar session.")
+    static let openAppWhenRun: Bool = true
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let vm = FocusBarCommandBridge.shared.timerViewModel else {
+        guard let vm = await FocusBarCommandBridge.shared.waitForTimerViewModel() else {
             return .result(dialog: "FocusBar is not ready yet.")
         }
         if vm.timerState == .idle {
@@ -57,12 +69,13 @@ struct PauseResumeFocusIntent: AppIntent {
 }
 
 struct SkipSessionIntent: AppIntent {
-    static var title: LocalizedStringResource = "Skip Current Session"
-    static var description = IntentDescription("Skips the current FocusBar session and advances to the next phase.")
+    static let title: LocalizedStringResource = "Skip Current Session"
+    static let description = IntentDescription("Skips the current FocusBar session and advances to the next phase.")
+    static let openAppWhenRun: Bool = true
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let vm = FocusBarCommandBridge.shared.timerViewModel else {
+        guard let vm = await FocusBarCommandBridge.shared.waitForTimerViewModel() else {
             return .result(dialog: "FocusBar is not ready yet.")
         }
         vm.skip()
@@ -71,12 +84,13 @@ struct SkipSessionIntent: AppIntent {
 }
 
 struct ResetTimerIntent: AppIntent {
-    static var title: LocalizedStringResource = "Reset FocusBar Timer"
-    static var description = IntentDescription("Resets the current FocusBar timer back to idle.")
+    static let title: LocalizedStringResource = "Reset FocusBar Timer"
+    static let description = IntentDescription("Resets the current FocusBar timer back to idle.")
+    static let openAppWhenRun: Bool = true
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let vm = FocusBarCommandBridge.shared.timerViewModel else {
+        guard let vm = await FocusBarCommandBridge.shared.waitForTimerViewModel() else {
             return .result(dialog: "FocusBar is not ready yet.")
         }
         vm.reset()
@@ -85,12 +99,12 @@ struct ResetTimerIntent: AppIntent {
 }
 
 struct GetFocusStatusIntent: AppIntent {
-    static var title: LocalizedStringResource = "Get FocusBar Status"
-    static var description = IntentDescription("Returns the current FocusBar session state and remaining time.")
+    static let title: LocalizedStringResource = "Get FocusBar Status"
+    static let description = IntentDescription("Returns the current FocusBar session state and remaining time.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        guard let vm = FocusBarCommandBridge.shared.timerViewModel else {
+        guard let vm = await FocusBarCommandBridge.shared.waitForTimerViewModel(timeoutSeconds: 0.5) else {
             return .result(value: "Unavailable", dialog: "FocusBar is not running.")
         }
         let status: String

@@ -10,6 +10,7 @@ struct MenuBarView: View {
     @AppStorage(UserDefaultsKeys.shortBreakDuration) private var shortBreakDuration = Constants.defaultShortBreakDuration
     @AppStorage(UserDefaultsKeys.longBreakDuration) private var longBreakDuration = Constants.defaultLongBreakDuration
     @State var timerViewModel: TimerViewModel
+    @FocusState private var isTaskFieldFocused: Bool
     var onOpenWindow: ((String) -> Void)? = nil
 
     private var activeAccent: Color {
@@ -59,10 +60,14 @@ struct MenuBarView: View {
         .contextMenu {
             if timerViewModel.timerState == .idle {
                 Button("Start Focus") { timerViewModel.startFocus() }
+                if timerViewModel.breakOverlayController.isTransitionCountdownActive {
+                    Button("Stop") { timerViewModel.stopCycle() }
+                }
             } else {
                 Button(timerViewModel.timerState == .running ? "Pause" : "Resume") { timerViewModel.togglePauseResume() }
                 Button("Extend +5m") { timerViewModel.extendActiveSession(by: 5) }
                 Button("Skip Session") { timerViewModel.skip() }
+                Button("Stop") { timerViewModel.stopCycle() }
                 Button("Reset") { timerViewModel.reset() }
             }
             Divider()
@@ -364,12 +369,12 @@ struct MenuBarView: View {
             }
             .buttonStyle(.plain)
             .focusGlassCapsule(tint: activeAccent, interactive: true)
-            .keyboardShortcut(.space, modifiers: [])
+            .spaceShortcut(enabled: !isTaskFieldFocused)
             .accessibilityHint("Starts a new \(timerViewModel.currentSessionType.displayName.lowercased()) session")
         } else if timerViewModel.isOvertime {
             HStack(spacing: 8) {
-                ResetCircleButton {
-                    timerViewModel.reset()
+                StopCircleButton {
+                    timerViewModel.stopCycle()
                 }
                 Button {
                     timerViewModel.completeOvertimeSession()
@@ -383,12 +388,12 @@ struct MenuBarView: View {
                 }
                 .buttonStyle(.plain)
                 .focusGlassCapsule(tint: activeAccent, interactive: true)
-                .keyboardShortcut(.space, modifiers: [])
+                .spaceShortcut(enabled: !isTaskFieldFocused)
             }
         } else {
             HStack(spacing: 8) {
-                ResetCircleButton {
-                    timerViewModel.reset()
+                StopCircleButton {
+                    timerViewModel.stopCycle()
                 }
 
                 Button {
@@ -410,7 +415,7 @@ struct MenuBarView: View {
                     tint: timerViewModel.timerState == .paused ? activeAccent : nil,
                     interactive: true
                 )
-                .keyboardShortcut(.space, modifiers: [])
+                .spaceShortcut(enabled: !isTaskFieldFocused)
                 .accessibilityLabel(timerViewModel.timerState == .paused ? "Resume timer" : "Pause timer")
                 .accessibilityHint(timerViewModel.timerState == .paused ? "Resumes the current session" : "Pauses the current session")
 
@@ -444,6 +449,7 @@ struct MenuBarView: View {
             TextField("What are you focusing on?", text: $timerViewModel.quickTaskTitle)
                 .textFieldStyle(.plain)
                 .font(.caption)
+                .focused($isTaskFieldFocused)
 
             Menu {
                 Button("No Tag") { timerViewModel.quickTaskTag = "" }
@@ -542,14 +548,14 @@ private struct DurationNudgeButton: View {
     }
 }
 
-private struct ResetCircleButton: View {
+private struct StopCircleButton: View {
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(role: .destructive, action: action) {
-            Image(systemName: "arrow.counterclockwise")
-                .font(.system(size: 13, weight: .semibold))
+            Image(systemName: "stop.fill")
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(isHovered ? .red : .secondary)
                 .frame(width: 36, height: 36)
                 .contentShape(Circle())
@@ -557,9 +563,20 @@ private struct ResetCircleButton: View {
         .buttonStyle(.plain)
         .focusGlassCapsule(tint: isHovered ? .red : nil, interactive: true)
         .onHover { isHovered = $0 }
-        .keyboardShortcut("r", modifiers: .command)
-        .help("Reset timer")
-        .accessibilityLabel("Reset timer")
-        .accessibilityHint("Resets the current session to idle")
+        .keyboardShortcut(".", modifiers: .command)
+        .help("Stop cycle and return to Focus")
+        .accessibilityLabel("Stop")
+        .accessibilityHint("Stops the timer, cancels auto-flow, and returns to Focus")
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func spaceShortcut(enabled: Bool) -> some View {
+        if enabled {
+            self.keyboardShortcut(.space, modifiers: [])
+        } else {
+            self
+        }
     }
 }

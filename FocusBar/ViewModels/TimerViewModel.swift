@@ -13,11 +13,13 @@ final class TimerViewModel {
     let calendarService: CalendarService
     let idleMonitorService: IdleMonitorService
     let distractionGuardService: DistractionGuardService
+    let autoStartGuardService: AutoStartGuardChecking
     let floatingPanelController = FloatingTimerPanelController()
-    let breakOverlayController = BreakOverlayController()
+    let breakOverlayController: BreakOverlayController
+    private let defaults: UserDefaults
 
     private var defaultsRevision: Int = 0
-    @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var defaultsObserver: NSObjectProtocol?
 
     var timerState: TimerState { timerService.state }
     var remainingSeconds: Int { timerService.remainingSeconds }
@@ -27,16 +29,16 @@ final class TimerViewModel {
     var overtimeSeconds: Int { timerService.overtimeSeconds }
 
     var quickTaskTitle: String {
-        didSet { UserDefaults.standard.set(quickTaskTitle, forKey: UserDefaultsKeys.quickTaskTitle) }
+        didSet { defaults.set(quickTaskTitle, forKey: UserDefaultsKeys.quickTaskTitle) }
     }
 
     var quickTaskTag: String {
-        didSet { UserDefaults.standard.set(quickTaskTag, forKey: UserDefaultsKeys.quickTaskTag) }
+        didSet { defaults.set(quickTaskTag, forKey: UserDefaultsKeys.quickTaskTag) }
     }
 
     var ambientSoundMode: AmbientSoundMode {
         didSet {
-            UserDefaults.standard.set(ambientSoundMode.rawValue, forKey: UserDefaultsKeys.ambientSoundMode)
+            defaults.set(ambientSoundMode.rawValue, forKey: UserDefaultsKeys.ambientSoundMode)
             syncAmbientAudio()
         }
     }
@@ -50,7 +52,7 @@ final class TimerViewModel {
 
     var isBreakOverlayEnabled: Bool {
         _ = defaultsRevision
-        if let stored = UserDefaults.standard.object(forKey: UserDefaultsKeys.breakOverlayEnabled) as? Bool {
+        if let stored = defaults.object(forKey: UserDefaultsKeys.breakOverlayEnabled) as? Bool {
             return stored
         }
         return true
@@ -75,7 +77,7 @@ final class TimerViewModel {
         case .shortBreak: durationKey = UserDefaultsKeys.shortBreakDuration
         case .longBreak: durationKey = UserDefaultsKeys.longBreakDuration
         }
-        let minutes = UserDefaults.standard.integer(forKey: durationKey)
+        let minutes = defaults.integer(forKey: durationKey)
         return (minutes > 0 ? minutes : currentSessionType.defaultDurationMinutes) * 60
     }
 
@@ -117,7 +119,7 @@ final class TimerViewModel {
     var menuBarTitle: String {
         guard timerState != .idle else { return "" }
         _ = defaultsRevision
-        if UserDefaults.standard.bool(forKey: UserDefaultsKeys.showEndTimeInMenuBar),
+        if defaults.bool(forKey: UserDefaultsKeys.showEndTimeInMenuBar),
            let endDate = timerService.estimatedEndDate {
             return "\(formattedTime) · \(Self.endTimeFormatter.string(from: endDate))"
         }
@@ -138,7 +140,10 @@ final class TimerViewModel {
         hotkeyService: GlobalHotkeyService = GlobalHotkeyService(),
         calendarService: CalendarService = CalendarService(),
         idleMonitorService: IdleMonitorService = IdleMonitorService(),
-        distractionGuardService: DistractionGuardService = DistractionGuardService()
+        distractionGuardService: DistractionGuardService = DistractionGuardService(),
+        autoStartGuardService: AutoStartGuardChecking? = nil,
+        breakOverlayController: BreakOverlayController? = nil,
+        defaults: UserDefaults = .standard
     ) {
         self.timerService = timerService
         self.notificationService = notificationService
@@ -149,16 +154,19 @@ final class TimerViewModel {
         self.calendarService = calendarService
         self.idleMonitorService = idleMonitorService
         self.distractionGuardService = distractionGuardService
-        self.quickTaskTitle = UserDefaults.standard.string(forKey: UserDefaultsKeys.quickTaskTitle) ?? ""
-        self.quickTaskTag = UserDefaults.standard.string(forKey: UserDefaultsKeys.quickTaskTag) ?? ""
-        let rawAmbient = UserDefaults.standard.string(forKey: UserDefaultsKeys.ambientSoundMode) ?? AmbientSoundMode.off.rawValue
+        self.defaults = defaults
+        self.autoStartGuardService = autoStartGuardService ?? AutoStartGuardService()
+        self.breakOverlayController = breakOverlayController ?? BreakOverlayController(defaults: defaults)
+        self.quickTaskTitle = defaults.string(forKey: UserDefaultsKeys.quickTaskTitle) ?? ""
+        self.quickTaskTag = defaults.string(forKey: UserDefaultsKeys.quickTaskTag) ?? ""
+        let rawAmbient = defaults.string(forKey: UserDefaultsKeys.ambientSoundMode) ?? AmbientSoundMode.off.rawValue
         self.ambientSoundMode = AmbientSoundMode(rawValue: rawAmbient) ?? .off
         self.floatingWidgetSize = floatingPanelController.size
         setupCallbacks()
 
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
-            object: UserDefaults.standard,
+            object: defaults,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -180,17 +188,38 @@ final class TimerViewModel {
         remindersViewModel.currentError = nil
     }
 
-    func startFocus(duration: Int? = nil, suppressBreakOverlay: Bool = false) {
+    func shouldAutoStart(for nextType: SessionType) -> Bool {
+        let key = nextType == .pomodoro ? UserDefaultsKeys.autoStartFocus : UserDefaultsKeys.autoStartBreaks
+        if let stored = defaults.object(forKey: key) as? Bool {
+            return stored
+        }
+        if defaults.bool(forKey: UserDefaultsKeys.autoStartNextSession) {
+            return true
+        }
+        return true
+    }
+
+    func startFocus(duration: Int? = nil, suppressBreakOverlay: Bool = false, autoStarted: Bool = false) {
         pendingIdleTrimSeconds = nil
+        if !autoStarted {
+            breakOverlayController.cancelTransitionPill()
+        }
         let wasIdle = timerState == .idle
         let sessionType = currentSessionType
 
-        timerService.start(duration: duration)
+        timerService.start(duration: duration, autoStarted: autoStarted)
         syncActiveMonitors()
 
         if wasIdle && sessionType != .pomodoro && !suppressBreakOverlay && isBreakOverlayEnabled && timerState == .running {
-            breakOverlayController.presentFullScreenOverlay(viewModel: self)
+            breakOverlayController.presentFullScreenOverlay(viewModel: self, autoStarted: autoStarted)
         }
+    }
+
+    func stopCycle() {
+        pendingIdleTrimSeconds = nil
+        breakOverlayController.cancelPending()
+        timerService.stopToFocus()
+        syncActiveMonitors()
     }
 
     func pause() {
@@ -254,10 +283,10 @@ final class TimerViewModel {
             durationKey = UserDefaultsKeys.longBreakDuration
             maxMinutes = 120
         }
-        let stored = UserDefaults.standard.integer(forKey: durationKey)
+        let stored = defaults.integer(forKey: durationKey)
         let current = stored > 0 ? stored : currentSessionType.defaultDurationMinutes
         let clamped = min(max(current + deltaMinutes, 1), maxMinutes)
-        UserDefaults.standard.set(clamped, forKey: durationKey)
+        defaults.set(clamped, forKey: durationKey)
     }
 
     func toggleFloatingTimer() {
@@ -302,7 +331,7 @@ final class TimerViewModel {
     }
 
     func refreshHotkeysFromDefaults() {
-        let enabled = UserDefaults.standard.bool(forKey: UserDefaultsKeys.globalHotkeysEnabled)
+        let enabled = defaults.bool(forKey: UserDefaultsKeys.globalHotkeysEnabled)
         hotkeyService.setEnabled(enabled)
     }
 
@@ -344,8 +373,23 @@ final class TimerViewModel {
             self.playCompletionChime(for: sessionType)
         }
 
-        timerService.onSessionComplete = { [weak self] sessionType, duration in
+        timerService.onSessionComplete = { [weak self] context in
             guard let self else { return }
+            let sessionType = context.sessionType
+            let duration = context.durationSeconds
+
+            if sessionType == .pomodoro,
+               self.autoStartGuardService.isGhostAutoStartedFocus(
+                   wasAutoStarted: context.wasAutoStarted,
+                   durationSeconds: duration
+               ) {
+                LoggingService.logInfo("Discarding ghost auto-started focus session (\(duration)s with zero input)", category: .timer)
+                self.breakOverlayController.cancelPending()
+                self.timerService.stopToFocus()
+                self.notificationService.sendAutoFlowPausedWhileAway(reason: "No activity detected during auto-started focus.")
+                self.syncActiveMonitors()
+                return
+            }
 
             let linkedReminder = self.remindersViewModel.selectedReminder
             let endDate = Date()
@@ -359,8 +403,8 @@ final class TimerViewModel {
                     self.completedReminderPrompt = linkedReminder
                 }
 
-                if UserDefaults.standard.bool(forKey: UserDefaultsKeys.calendarSyncEnabled) {
-                    let calendarName = UserDefaults.standard.string(forKey: UserDefaultsKeys.calendarName) ?? Constants.defaultCalendarName
+                if self.defaults.bool(forKey: UserDefaultsKeys.calendarSyncEnabled) {
+                    let calendarName = self.defaults.string(forKey: UserDefaultsKeys.calendarName) ?? Constants.defaultCalendarName
                     let eventTitle = "FocusBar: \(self.resolvedSessionTitle ?? "Focus Session")"
                     let notes = self.quickTaskTag.isEmpty ? nil : "#\(self.quickTaskTag)"
                     Task {
@@ -398,39 +442,57 @@ final class TimerViewModel {
                 includeSystemSound: false
             )
 
-            let shouldAutoStart: Bool
-            if nextType == .pomodoro {
-                shouldAutoStart = UserDefaults.standard.bool(forKey: UserDefaultsKeys.autoStartFocus)
-                    || UserDefaults.standard.bool(forKey: UserDefaultsKeys.autoStartNextSession)
-            } else {
-                shouldAutoStart = UserDefaults.standard.bool(forKey: UserDefaultsKeys.autoStartBreaks)
-                    || UserDefaults.standard.bool(forKey: UserDefaultsKeys.autoStartNextSession)
+            let shouldAutoStart = self.shouldAutoStart(for: nextType)
+            if !shouldAutoStart {
+                if self.breakOverlayController.isOverlayActive {
+                    self.breakOverlayController.showBreakComplete(viewModel: self, autoStartNext: false)
+                }
+                self.syncActiveMonitors()
+                return
             }
 
-            let overlayEnabled = self.isBreakOverlayEnabled
-
-            if sessionType == .pomodoro && nextType != .pomodoro {
-                if overlayEnabled {
-                    let triggered = self.breakOverlayController.triggerBreakAfterFocus(viewModel: self)
-                    if !triggered && shouldAutoStart {
-                        self.timerService.start()
-                    }
-                } else if shouldAutoStart {
-                    self.timerService.start()
-                }
-            } else if sessionType != .pomodoro {
+            let previousBreakSeconds = sessionType == .pomodoro ? 0 : duration
+            guard self.autoStartGuardService.canAutoStart(
+                nextType: nextType,
+                completedAfterWake: context.completedAfterWake,
+                previousBreakSeconds: previousBreakSeconds
+            ) else {
+                LoggingService.logInfo("Auto-start paused by AFK guard for \(nextType)", category: .timer)
                 if self.breakOverlayController.isOverlayActive {
-                    if shouldAutoStart {
-                        self.breakOverlayController.dismiss()
-                        self.timerService.start()
-                    } else {
-                        self.breakOverlayController.showBreakComplete(viewModel: self)
-                    }
-                } else if shouldAutoStart {
-                    self.timerService.start()
+                    self.breakOverlayController.dismiss()
                 }
-            } else if shouldAutoStart {
-                self.timerService.start()
+                self.notificationService.sendAutoFlowPausedWhileAway()
+                self.syncActiveMonitors()
+                return
+            }
+
+            if nextType != .pomodoro {
+                if self.isBreakOverlayEnabled {
+                    let triggered = self.breakOverlayController.triggerBreakAfterFocus(viewModel: self)
+                    if !triggered {
+                        self.breakOverlayController.triggerTransitionCountdown(
+                            for: nextType,
+                            viewModel: self,
+                            presentOverlayOnComplete: false
+                        )
+                    }
+                } else {
+                    self.breakOverlayController.triggerTransitionCountdown(
+                        for: nextType,
+                        viewModel: self,
+                        presentOverlayOnComplete: false
+                    )
+                }
+            } else {
+                if self.breakOverlayController.isOverlayActive {
+                    self.breakOverlayController.showBreakComplete(viewModel: self, autoStartNext: true)
+                } else {
+                    self.breakOverlayController.triggerTransitionCountdown(
+                        for: .pomodoro,
+                        viewModel: self,
+                        presentOverlayOnComplete: false
+                    )
+                }
             }
 
             self.syncActiveMonitors()
@@ -444,11 +506,11 @@ final class TimerViewModel {
     }
 
     private func playCompletionChime(for sessionType: SessionType) {
-        guard UserDefaults.standard.bool(forKey: UserDefaultsKeys.soundEnabled) else { return }
+        guard defaults.bool(forKey: UserDefaultsKeys.soundEnabled) else { return }
         let key = sessionType == .pomodoro ? UserDefaultsKeys.focusEndSound : UserDefaultsKeys.breakEndSound
-        let rawSound = UserDefaults.standard.string(forKey: key) ?? ChimeSound.glass.rawValue
+        let rawSound = defaults.string(forKey: key) ?? ChimeSound.glass.rawValue
         let sound = ChimeSound(rawValue: rawSound) ?? .glass
-        let storedVol = UserDefaults.standard.object(forKey: UserDefaultsKeys.soundVolume) as? Double ?? 0.75
+        let storedVol = defaults.object(forKey: UserDefaultsKeys.soundVolume) as? Double ?? 0.75
         soundService.playChime(sound, volume: Float(storedVol))
     }
 
@@ -456,17 +518,23 @@ final class TimerViewModel {
         syncAmbientAudio()
 
         let isRunningFocus = timerState == .running && currentSessionType == .pomodoro
-        if isRunningFocus && UserDefaults.standard.bool(forKey: UserDefaultsKeys.idleDetectionEnabled) {
-            let threshold = UserDefaults.standard.integer(forKey: UserDefaultsKeys.idleThresholdMinutes)
+        if isRunningFocus && defaults.bool(forKey: UserDefaultsKeys.idleDetectionEnabled) {
+            let threshold = defaults.integer(forKey: UserDefaultsKeys.idleThresholdMinutes)
             idleMonitorService.startMonitoring(thresholdMinutes: threshold > 0 ? threshold : Constants.defaultIdleThresholdMinutes)
         } else {
             idleMonitorService.stopMonitoring()
         }
 
-        if isRunningFocus && UserDefaults.standard.bool(forKey: UserDefaultsKeys.distractionGuardEnabled) {
-            let rawIDs = UserDefaults.standard.string(forKey: UserDefaultsKeys.blockedBundleIDs) ?? ""
+        if isRunningFocus && defaults.bool(forKey: UserDefaultsKeys.distractionGuardEnabled) {
+            let rawIDs = defaults.string(forKey: UserDefaultsKeys.blockedBundleIDs) ?? ""
             let ids = rawIDs.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-            distractionGuardService.startMonitoring(blockedBundleIDs: ids)
+            let rawMode = defaults.string(forKey: UserDefaultsKeys.distractionGuardMode) ?? DistractionGuardMode.shield.rawValue
+            let mode = DistractionGuardMode(rawValue: rawMode) ?? .shield
+            distractionGuardService.startMonitoring(
+                blockedBundleIDs: ids,
+                mode: mode,
+                taskTitle: resolvedSessionTitle
+            )
         } else {
             distractionGuardService.stopMonitoring()
         }
@@ -475,7 +543,7 @@ final class TimerViewModel {
     private func syncAmbientAudio() {
         let isRunningFocus = timerState == .running && currentSessionType == .pomodoro
         if isRunningFocus && ambientSoundMode != .off {
-            let vol = UserDefaults.standard.object(forKey: UserDefaultsKeys.ambientVolume) as? Double ?? 0.35
+            let vol = defaults.object(forKey: UserDefaultsKeys.ambientVolume) as? Double ?? 0.35
             soundService.startAmbient(mode: ambientSoundMode, volume: Float(vol))
         } else {
             soundService.stopAmbient()

@@ -53,7 +53,7 @@ private final class DraggableFloatingPanel: NSPanel {
 final class FloatingTimerPanelController {
     private var panel: DraggableFloatingPanel?
     private var hostingController: NSHostingController<FloatingTimerView>?
-    private var moveObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var moveObserver: NSObjectProtocol?
     private weak var currentViewModel: TimerViewModel?
     private let defaults: UserDefaults
 
@@ -272,14 +272,19 @@ struct FloatingTimerView: View {
 
             if timerViewModel.isOvertime {
                 Button("Finish & Log") { timerViewModel.completeOvertimeSession() }
+                Button("Stop") { timerViewModel.stopCycle() }
             } else if timerViewModel.timerState == .idle {
                 Button("Start Focus") { timerViewModel.startFocus() }
+                if timerViewModel.breakOverlayController.isTransitionCountdownActive {
+                    Button("Stop") { timerViewModel.stopCycle() }
+                }
             } else {
                 Button(timerViewModel.timerState == .running ? "Pause" : "Resume") {
                     timerViewModel.togglePauseResume()
                 }
                 Button("Extend +5m") { timerViewModel.extendActiveSession(by: 5) }
                 Button("Skip Session") { timerViewModel.skip() }
+                Button("Stop") { timerViewModel.stopCycle() }
                 Button("Reset") { timerViewModel.reset() }
             }
 
@@ -474,16 +479,18 @@ struct FloatingTimerView: View {
 
             HStack(spacing: 12) {
                 Button {
-                    timerViewModel.reset()
+                    timerViewModel.stopCycle()
                 } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 11, weight: .semibold))
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 28, height: 28)
                         .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(isIdle)
+                .disabled(isIdle && !timerViewModel.breakOverlayController.isTransitionCountdownActive)
+                .help("Stop cycle and return to Focus")
+                .accessibilityLabel("Stop")
 
                 Button(action: handlePrimaryAction) {
                     Image(systemName: playPauseIcon)

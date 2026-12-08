@@ -90,6 +90,9 @@ final class SettingsViewModel {
     var distractionGuardEnabled: Bool {
         didSet { defaults.set(distractionGuardEnabled, forKey: UserDefaultsKeys.distractionGuardEnabled) }
     }
+    var distractionGuardMode: String {
+        didSet { defaults.set(distractionGuardMode, forKey: UserDefaultsKeys.distractionGuardMode) }
+    }
     var blockedBundleIDs: String {
         didSet { defaults.set(blockedBundleIDs, forKey: UserDefaultsKeys.blockedBundleIDs) }
     }
@@ -115,8 +118,8 @@ final class SettingsViewModel {
         self.shortBreakDuration = Self.intValue(defaults, key: UserDefaultsKeys.shortBreakDuration, default: Constants.defaultShortBreakDuration)
         self.longBreakDuration = Self.intValue(defaults, key: UserDefaultsKeys.longBreakDuration, default: Constants.defaultLongBreakDuration)
         self.sessionsUntilLongBreak = Self.intValue(defaults, key: UserDefaultsKeys.sessionsUntilLongBreak, default: Constants.defaultSessionsUntilLongBreak)
-        self.autoStartBreaks = Self.boolValue(defaults, key: UserDefaultsKeys.autoStartBreaks, default: false)
-        self.autoStartFocus = Self.boolValue(defaults, key: UserDefaultsKeys.autoStartFocus, default: false)
+        self.autoStartBreaks = Self.boolValue(defaults, key: UserDefaultsKeys.autoStartBreaks, default: true)
+        self.autoStartFocus = Self.boolValue(defaults, key: UserDefaultsKeys.autoStartFocus, default: true)
         self.overtimeEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.overtimeEnabled, default: false)
         self.breakOverlayEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.breakOverlayEnabled, default: true)
         self.breakOverlayStrictness = defaults.string(forKey: UserDefaultsKeys.breakOverlayStrictness) ?? BreakOverlayStrictness.friction.rawValue
@@ -141,6 +144,7 @@ final class SettingsViewModel {
         self.idleDetectionEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.idleDetectionEnabled, default: false)
         self.idleThresholdMinutes = Self.intValue(defaults, key: UserDefaultsKeys.idleThresholdMinutes, default: Constants.defaultIdleThresholdMinutes)
         self.distractionGuardEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.distractionGuardEnabled, default: false)
+        self.distractionGuardMode = defaults.string(forKey: UserDefaultsKeys.distractionGuardMode) ?? DistractionGuardMode.shield.rawValue
         self.blockedBundleIDs = defaults.string(forKey: UserDefaultsKeys.blockedBundleIDs) ?? ""
         self.dailyGoal = Self.intValue(defaults, key: UserDefaultsKeys.dailyGoal, default: Constants.defaultDailyGoal)
         self.customPresets = TimerPreset.loadCustomPresets(from: defaults)
@@ -154,6 +158,8 @@ final class SettingsViewModel {
         dailyGoal = Self.intValue(defaults, key: UserDefaultsKeys.dailyGoal, default: Constants.defaultDailyGoal)
         ambientSoundMode = defaults.string(forKey: UserDefaultsKeys.ambientSoundMode) ?? AmbientSoundMode.off.rawValue
         floatingWidgetSize = defaults.string(forKey: UserDefaultsKeys.floatingWidgetSize) ?? FloatingWidgetSize.compact.rawValue
+        distractionGuardMode = defaults.string(forKey: UserDefaultsKeys.distractionGuardMode) ?? DistractionGuardMode.shield.rawValue
+        blockedBundleIDs = defaults.string(forKey: UserDefaultsKeys.blockedBundleIDs) ?? ""
         customPresets = TimerPreset.loadCustomPresets(from: defaults)
     }
 

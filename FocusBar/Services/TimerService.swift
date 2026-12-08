@@ -7,6 +7,13 @@ nonisolated enum TimerState: Equatable, Sendable {
     case paused
 }
 
+nonisolated struct SessionCompletionContext: Equatable, Sendable {
+    let sessionType: SessionType
+    let durationSeconds: Int
+    let wasAutoStarted: Bool
+    let completedAfterWake: Bool
+}
+
 @Observable
 final class TimerService {
     var state: TimerState = .idle
@@ -16,24 +23,32 @@ final class TimerService {
     var isOvertime: Bool = false
     var overtimeSeconds: Int = 0
     private(set) var totalDurationSeconds: Int = 0
+    private(set) var wasAutoStarted: Bool = false
+    private(set) var completedAfterWake: Bool = false
 
-    var onSessionComplete: ((SessionType, Int) -> Void)?
+    var onSessionComplete: ((SessionCompletionContext) -> Void)?
     var onOvertimeStart: ((SessionType) -> Void)?
     var onTick: ((Int) -> Void)?
 
     private var sessionStartDate: Date?
     private var pausedRemainingSeconds: Int = 0
-    private var timer: Timer?
+    @ObservationIgnored nonisolated(unsafe) private var timer: Timer?
 
     private let defaults: UserDefaults
     private let debounceInterval: TimeInterval
+    private let clock: () -> Date
     private var lastStateChangeDate: Date = .distantPast
-    private var sleepObserver: NSObjectProtocol?
-    private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var sleepObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
 
-    init(defaults: UserDefaults = .standard, debounceInterval: TimeInterval = 0.3) {
+    init(
+        defaults: UserDefaults = .standard,
+        debounceInterval: TimeInterval = 0.3,
+        clock: @escaping () -> Date = { Date() }
+    ) {
         self.defaults = defaults
         self.debounceInterval = debounceInterval
+        self.clock = clock
         setupSleepWakeObservers()
     }
 
@@ -48,15 +63,16 @@ final class TimerService {
         if let sessionStartDate {
             return sessionStartDate.addingTimeInterval(TimeInterval(totalDurationSeconds))
         }
-        return Date().addingTimeInterval(TimeInterval(remainingSeconds))
+        return clock().addingTimeInterval(TimeInterval(remainingSeconds))
     }
 
-    func start(duration: Int? = nil) {
-        guard Date().timeIntervalSince(lastStateChangeDate) >= debounceInterval else {
+    func start(duration: Int? = nil, autoStarted: Bool = false) {
+        let now = clock()
+        guard now.timeIntervalSince(lastStateChangeDate) >= debounceInterval else {
             LoggingService.logDebug("Rapid input ignored for start", category: .timer)
             return
         }
-        lastStateChangeDate = Date()
+        lastStateChangeDate = now
 
         switch state {
         case .idle:
@@ -65,17 +81,22 @@ final class TimerService {
             remainingSeconds = totalDurationSeconds
             isOvertime = false
             overtimeSeconds = 0
-            sessionStartDate = Date()
+            wasAutoStarted = autoStarted
+            completedAfterWake = false
+            sessionStartDate = now
             state = .running
-            LoggingService.logInfo("Timer started for \(currentSessionType) (\(durationMinutes) min)", category: .timer)
+            LoggingService.logInfo("Timer started for \(currentSessionType) (\(durationMinutes) min, autoStarted: \(autoStarted))", category: .timer)
             startTimer()
 
         case .paused:
+            if !autoStarted {
+                wasAutoStarted = false
+            }
             if isOvertime {
-                sessionStartDate = Date().addingTimeInterval(-Double(totalDurationSeconds + overtimeSeconds))
+                sessionStartDate = now.addingTimeInterval(-Double(totalDurationSeconds + overtimeSeconds))
             } else {
                 let elapsed = totalDurationSeconds - pausedRemainingSeconds
-                sessionStartDate = Date().addingTimeInterval(-Double(elapsed))
+                sessionStartDate = now.addingTimeInterval(-Double(elapsed))
             }
             state = .running
             LoggingService.logInfo("Timer resumed for \(currentSessionType)", category: .timer)
@@ -88,11 +109,12 @@ final class TimerService {
 
     func pause() {
         guard state == .running else { return }
-        guard Date().timeIntervalSince(lastStateChangeDate) >= debounceInterval else {
+        let now = clock()
+        guard now.timeIntervalSince(lastStateChangeDate) >= debounceInterval else {
             LoggingService.logDebug("Rapid input ignored for pause", category: .timer)
             return
         }
-        lastStateChangeDate = Date()
+        lastStateChangeDate = now
         pausedRemainingSeconds = remainingSeconds
         state = .paused
         LoggingService.logInfo("Timer paused for \(currentSessionType)", category: .timer)
@@ -100,11 +122,12 @@ final class TimerService {
     }
 
     func reset() {
-        guard Date().timeIntervalSince(lastStateChangeDate) >= debounceInterval else {
+        let now = clock()
+        guard now.timeIntervalSince(lastStateChangeDate) >= debounceInterval else {
             LoggingService.logDebug("Rapid input ignored for reset", category: .timer)
             return
         }
-        lastStateChangeDate = Date()
+        lastStateChangeDate = now
         LoggingService.logInfo("Timer reset for \(currentSessionType)", category: .timer)
         stopTimer()
         state = .idle
@@ -113,6 +136,22 @@ final class TimerService {
         overtimeSeconds = 0
         sessionStartDate = nil
         totalDurationSeconds = 0
+        wasAutoStarted = false
+        completedAfterWake = false
+    }
+
+    func stopToFocus() {
+        LoggingService.logInfo("Timer stopped to focus from \(currentSessionType) (cycle: \(completedPomodorosInCycle))", category: .timer)
+        stopTimer()
+        state = .idle
+        remainingSeconds = 0
+        isOvertime = false
+        overtimeSeconds = 0
+        sessionStartDate = nil
+        totalDurationSeconds = 0
+        wasAutoStarted = false
+        completedAfterWake = false
+        currentSessionType = .pomodoro
     }
 
     func skip() {
@@ -125,6 +164,8 @@ final class TimerService {
         overtimeSeconds = 0
         sessionStartDate = nil
         totalDurationSeconds = 0
+        wasAutoStarted = false
+        completedAfterWake = false
         advanceToNextSession()
     }
 
@@ -155,9 +196,10 @@ final class TimerService {
             return
         }
         if state == .running, let startDate = sessionStartDate {
-            let newStart = min(Date(), startDate.addingTimeInterval(TimeInterval(seconds)))
+            let now = clock()
+            let newStart = min(now, startDate.addingTimeInterval(TimeInterval(seconds)))
             sessionStartDate = newStart
-            let elapsed = Int(Date().timeIntervalSince(newStart))
+            let elapsed = Int(now.timeIntervalSince(newStart))
             remainingSeconds = max(0, totalDurationSeconds - elapsed)
         } else if state == .paused {
             pausedRemainingSeconds = min(totalDurationSeconds, pausedRemainingSeconds + seconds)
@@ -169,6 +211,7 @@ final class TimerService {
         guard isOvertime else { return }
         let completedDuration = totalDurationSeconds + overtimeSeconds
         let completedType = currentSessionType
+        let wasAuto = wasAutoStarted
         LoggingService.logInfo("Overtime session completed: \(completedType) (\(completedDuration)s)", category: .timer)
         stopTimer()
         state = .idle
@@ -177,7 +220,16 @@ final class TimerService {
         overtimeSeconds = 0
         sessionStartDate = nil
         totalDurationSeconds = 0
-        onSessionComplete?(completedType, completedDuration)
+        wasAutoStarted = false
+        completedAfterWake = false
+        onSessionComplete?(
+            SessionCompletionContext(
+                sessionType: completedType,
+                durationSeconds: completedDuration,
+                wasAutoStarted: wasAuto,
+                completedAfterWake: false
+            )
+        )
     }
 
     func selectSessionType(_ type: SessionType) {
@@ -202,7 +254,9 @@ final class TimerService {
     private func startTimer() {
         stopTimer()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.tick()
+            MainActor.assumeIsolated {
+                self?.tick()
+            }
         }
     }
 
@@ -211,10 +265,10 @@ final class TimerService {
         timer = nil
     }
 
-    func tick() {
+    func tick(afterWake: Bool = false) {
         guard state == .running, let startDate = sessionStartDate else { return }
 
-        let elapsed = Int(Date().timeIntervalSince(startDate))
+        let elapsed = Int(clock().timeIntervalSince(startDate))
         let remaining = totalDurationSeconds - elapsed
 
         if remaining > 0 {
@@ -238,7 +292,9 @@ final class TimerService {
 
         let completedType = currentSessionType
         let completedDuration = totalDurationSeconds
-        LoggingService.logInfo("Session complete: \(completedType) (\(completedDuration)s)", category: .timer)
+        let wasAuto = wasAutoStarted
+        completedAfterWake = afterWake
+        LoggingService.logInfo("Session complete: \(completedType) (\(completedDuration)s, afterWake: \(afterWake))", category: .timer)
         stopTimer()
         state = .idle
         remainingSeconds = 0
@@ -246,7 +302,15 @@ final class TimerService {
         overtimeSeconds = 0
         sessionStartDate = nil
         totalDurationSeconds = 0
-        onSessionComplete?(completedType, completedDuration)
+        wasAutoStarted = false
+        onSessionComplete?(
+            SessionCompletionContext(
+                sessionType: completedType,
+                durationSeconds: completedDuration,
+                wasAutoStarted: wasAuto,
+                completedAfterWake: afterWake
+            )
+        )
     }
 
     private func setupSleepWakeObservers() {
@@ -255,8 +319,10 @@ final class TimerService {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, self.state == .running else { return }
-            self.pausedRemainingSeconds = self.remainingSeconds
+            MainActor.assumeIsolated {
+                guard let self, self.state == .running else { return }
+                self.pausedRemainingSeconds = self.remainingSeconds
+            }
         }
 
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -264,8 +330,10 @@ final class TimerService {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, self.state == .running else { return }
-            self.tick()
+            MainActor.assumeIsolated {
+                guard let self, self.state == .running else { return }
+                self.tick(afterWake: true)
+            }
         }
     }
 
