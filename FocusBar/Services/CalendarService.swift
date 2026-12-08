@@ -1,6 +1,21 @@
 import Foundation
 import EventKit
 
+struct UpcomingMeeting: Equatable, Sendable {
+    let title: String
+    let startDate: Date
+
+    func minutesUntilStart(from now: Date = Date()) -> Int {
+        max(0, Int(ceil(startDate.timeIntervalSince(now) / 60.0)))
+    }
+
+    func suggestedFocusMinutes(from now: Date = Date(), bufferMinutes: Int = 2) -> Int? {
+        let available = minutesUntilStart(from: now) - bufferMinutes
+        guard available >= 5 else { return nil }
+        return min(available, 90)
+    }
+}
+
 final class CalendarService {
     private let eventStore = EKEventStore()
     var isAuthorized: Bool = false
@@ -64,6 +79,24 @@ final class CalendarService {
         } catch {
             LoggingService.logError(.dataError("Calendar save failed: \(error.localizedDescription)"), context: "CalendarService.logCompletedSession")
         }
+    }
+
+    func fetchNextUpcomingMeeting(withinMinutes window: Int = 90) -> UpcomingMeeting? {
+        checkAuthorization()
+        guard isAuthorized else { return nil }
+        let now = Date()
+        let end = now.addingTimeInterval(TimeInterval(window * 60))
+        let predicate = eventStore.predicateForEvents(withStart: now, end: end, calendars: nil)
+        let events = eventStore.events(matching: predicate)
+            .filter { !$0.isAllDay && $0.startDate > now }
+            .sorted { $0.startDate < $1.startDate }
+
+        guard let next = events.first else { return nil }
+        let title = next.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return UpcomingMeeting(
+            title: (title?.isEmpty == false) ? title! : "Upcoming Meeting",
+            startDate: next.startDate
+        )
     }
 
     private func findOrCreateCalendar(named name: String) -> EKCalendar? {

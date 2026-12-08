@@ -744,6 +744,10 @@ struct BreakOverlayView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 400)
 
+            if UserDefaults.standard.object(forKey: UserDefaultsKeys.breakBreathingGuideEnabled) as? Bool ?? true {
+                BreakBreathingCueView(accent: accent)
+            }
+
             xpRecapBadge
 
             strictnessControls
@@ -934,6 +938,31 @@ struct BreakOverlayView: View {
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.5))
+        }
+    }
+}
+
+// MARK: - 4-4-4-4 Box Breathing Cue
+
+private struct BreakBreathingCueView: View {
+    let accent: Color
+    private static let phases = ["Inhale · 4s", "Hold · 4s", "Exhale · 4s", "Rest · 4s"]
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 4.0)) { context in
+            let idx = Int(context.date.timeIntervalSince1970 / 4.0) % Self.phases.count
+            HStack(spacing: 8) {
+                Image(systemName: "wind")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(accent)
+                Text(Self.phases[idx])
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.82))
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.08), in: Capsule())
         }
     }
 }

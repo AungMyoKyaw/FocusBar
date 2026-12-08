@@ -14,6 +14,9 @@ final class TimerViewModel {
     let idleMonitorService: IdleMonitorService
     let distractionGuardService: DistractionGuardService
     let autoStartGuardService: AutoStartGuardChecking
+    let shortcutAutomationService: ShortcutAutomationService
+    let mediaControlService: MediaControlService
+    let widgetSnapshotService: WidgetSnapshotService
     let floatingPanelController = FloatingTimerPanelController()
     let breakOverlayController: BreakOverlayController
     private let defaults: UserDefaults
@@ -35,6 +38,19 @@ final class TimerViewModel {
     var quickTaskTag: String {
         didSet { defaults.set(quickTaskTag, forKey: UserDefaultsKeys.quickTaskTag) }
     }
+
+    var selectedProjectId: UUID? {
+        didSet {
+            if let id = selectedProjectId {
+                defaults.set(id.uuidString, forKey: UserDefaultsKeys.selectedProjectId)
+            } else {
+                defaults.removeObject(forKey: UserDefaultsKeys.selectedProjectId)
+            }
+        }
+    }
+
+    var selectedProjectName: String? = nil
+    var upcomingMeeting: UpcomingMeeting? = nil
 
     var ambientSoundMode: AmbientSoundMode {
         didSet {
@@ -156,9 +172,15 @@ final class TimerViewModel {
         self.distractionGuardService = distractionGuardService
         self.defaults = defaults
         self.autoStartGuardService = autoStartGuardService ?? AutoStartGuardService()
+        self.shortcutAutomationService = ShortcutAutomationService(defaults: defaults)
+        self.mediaControlService = MediaControlService()
+        self.widgetSnapshotService = WidgetSnapshotService()
         self.breakOverlayController = breakOverlayController ?? BreakOverlayController(defaults: defaults)
         self.quickTaskTitle = defaults.string(forKey: UserDefaultsKeys.quickTaskTitle) ?? ""
         self.quickTaskTag = defaults.string(forKey: UserDefaultsKeys.quickTaskTag) ?? ""
+        if let rawProj = defaults.string(forKey: UserDefaultsKeys.selectedProjectId) {
+            self.selectedProjectId = UUID(uuidString: rawProj)
+        }
         let rawAmbient = defaults.string(forKey: UserDefaultsKeys.ambientSoundMode) ?? AmbientSoundMode.off.rawValue
         self.ambientSoundMode = AmbientSoundMode(rawValue: rawAmbient) ?? .off
         self.floatingWidgetSize = floatingPanelController.size
@@ -209,6 +231,18 @@ final class TimerViewModel {
 
         timerService.start(duration: duration, autoStarted: autoStarted)
         syncActiveMonitors()
+        publishWidgetSnapshot()
+
+        if wasIdle && timerState == .running {
+            if sessionType == .pomodoro {
+                shortcutAutomationService.triggerFocusStarted()
+            } else {
+                shortcutAutomationService.triggerBreakStarted()
+                if defaults.bool(forKey: UserDefaultsKeys.mediaAutoPauseEnabled) {
+                    mediaControlService.pauseMediaPlayersIfRunning()
+                }
+            }
+        }
 
         if wasIdle && sessionType != .pomodoro && !suppressBreakOverlay && isBreakOverlayEnabled && timerState == .running {
             breakOverlayController.presentFullScreenOverlay(viewModel: self, autoStarted: autoStarted)
@@ -339,6 +373,39 @@ final class TimerViewModel {
         gamificationViewModel.checkStreakOnLaunch()
         loadDailyPomodoroCount()
         refreshHotkeysFromDefaults()
+        refreshUpcomingMeeting()
+        publishWidgetSnapshot()
+    }
+
+    func refreshUpcomingMeeting() {
+        guard defaults.bool(forKey: UserDefaultsKeys.calendarMeetingGuardEnabled) else {
+            upcomingMeeting = nil
+            return
+        }
+        upcomingMeeting = calendarService.fetchNextUpcomingMeeting(withinMinutes: 90)
+    }
+
+    func publishWidgetSnapshot() {
+        let stateStr: String = switch timerState {
+        case .idle: "idle"
+        case .running: "running"
+        case .paused: "paused"
+        }
+        let goal = max(1, defaults.integer(forKey: UserDefaultsKeys.dailyGoal))
+        widgetSnapshotService.publish(
+            WidgetTimerSnapshot(
+                state: stateStr,
+                sessionType: currentSessionType.displayName,
+                formattedTime: timerState == .idle ? configuredDurationFormatted : formattedTime,
+                progress: sessionProgress,
+                dailyCompleted: dailyPomodoroCount,
+                dailyGoal: goal,
+                currentStreak: gamificationViewModel.currentStreak,
+                activeTask: resolvedSessionTitle,
+                activeProject: selectedProjectName,
+                updatedAt: Date()
+            )
+        )
     }
 
     private func setupCallbacks() {
@@ -432,6 +499,11 @@ final class TimerViewModel {
             }
 
             self.playCompletionChime(for: sessionType)
+            self.shortcutAutomationService.triggerSessionCompleted()
+            if sessionType == .pomodoro && self.defaults.bool(forKey: UserDefaultsKeys.mediaAutoPauseEnabled) {
+                self.mediaControlService.pauseMediaPlayersIfRunning()
+            }
+            self.publishWidgetSnapshot()
 
             self.timerService.advanceToNextSession()
             let nextType = self.timerService.currentSessionType
@@ -508,10 +580,12 @@ final class TimerViewModel {
     private func playCompletionChime(for sessionType: SessionType) {
         guard defaults.bool(forKey: UserDefaultsKeys.soundEnabled) else { return }
         let key = sessionType == .pomodoro ? UserDefaultsKeys.focusEndSound : UserDefaultsKeys.breakEndSound
+        let customKey = sessionType == .pomodoro ? UserDefaultsKeys.customFocusChimePath : UserDefaultsKeys.customBreakChimePath
         let rawSound = defaults.string(forKey: key) ?? ChimeSound.glass.rawValue
         let sound = ChimeSound(rawValue: rawSound) ?? .glass
         let storedVol = defaults.object(forKey: UserDefaultsKeys.soundVolume) as? Double ?? 0.75
-        soundService.playChime(sound, volume: Float(storedVol))
+        let customPath = defaults.string(forKey: customKey)
+        soundService.playChime(sound, volume: Float(storedVol), customFilePath: customPath)
     }
 
     func syncActiveMonitors() {
@@ -544,7 +618,8 @@ final class TimerViewModel {
         let isRunningFocus = timerState == .running && currentSessionType == .pomodoro
         if isRunningFocus && ambientSoundMode != .off {
             let vol = defaults.object(forKey: UserDefaultsKeys.ambientVolume) as? Double ?? 0.35
-            soundService.startAmbient(mode: ambientSoundMode, volume: Float(vol))
+            let mix = SoundscapeMix.load(from: defaults)
+            soundService.startAmbient(mode: ambientSoundMode, volume: Float(vol), mix: mix)
         } else {
             soundService.stopAmbient()
         }
@@ -575,7 +650,9 @@ final class TimerViewModel {
             taskTitle: trimmedTask.isEmpty ? nil : trimmedTask,
             tag: trimmedTag.isEmpty ? nil : trimmedTag,
             notes: nil,
-            overtimeSeconds: overtime
+            overtimeSeconds: overtime,
+            projectId: selectedProjectId,
+            projectName: selectedProjectName
         )
         session.endTime = Date()
         modelContext.insert(session)

@@ -932,3 +932,113 @@ struct V21StabilizationTests {
         #expect(resolved === vm)
     }
 }
+
+
+@Suite("V3.0 Pro Free Features Tests")
+@MainActor
+struct V3ProFeatureTests {
+
+    @Test func soundscapeMixRoundTripAndClamping() {
+        let suite = "V3ProTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var mix = SoundscapeMix()
+        #expect(mix.isSilent)
+        mix.setLevel(1.8, for: .brownNoise)
+        mix.setLevel(0.45, for: .binauralGamma)
+        mix.setLevel(-0.5, for: .rain)
+        #expect(mix.level(for: .brownNoise) == 1.0)
+        #expect(mix.level(for: .binauralGamma) == 0.45)
+        #expect(mix.level(for: .rain) == 0.0)
+        #expect(!mix.isSilent)
+
+        mix.save(to: defaults)
+        let loaded = SoundscapeMix.load(from: defaults)
+        #expect(loaded == mix)
+    }
+
+    @Test func hotkeyBindingRoundTripAndDisplayString() {
+        let suite = "V3ProTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(HotkeyBinding.defaultStartPause.displayString == "⌃⌥⌘S")
+        #expect(HotkeyBinding.defaultReset.displayString == "⌃⌥⌘R")
+        #expect(HotkeyBinding.defaultSkip.displayString == "⌃⌥⌘N")
+
+        let custom = HotkeyBinding(keyCode: 3, carbonModifiers: 0x0300) // Shift+Cmd+F
+        custom.save(forKey: UserDefaultsKeys.hotkeyStartPause, to: defaults)
+        let loaded = HotkeyBinding.load(forKey: UserDefaultsKeys.hotkeyStartPause, default: .defaultStartPause, from: defaults)
+        #expect(loaded == custom)
+        #expect(loaded.displayString == "⇧⌘F")
+    }
+
+    @Test func upcomingMeetingAutoFitCalculation() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let soon = UpcomingMeeting(title: "Standup", startDate: now.addingTimeInterval(20 * 60))
+        #expect(soon.minutesUntilStart(from: now) == 20)
+        #expect(soon.suggestedFocusMinutes(from: now) == 18)
+
+        let tooClose = UpcomingMeeting(title: "Now", startDate: now.addingTimeInterval(4 * 60))
+        #expect(tooClose.suggestedFocusMinutes(from: now) == nil)
+    }
+
+    @Test func markdownExportAndProjectAnalytics() throws {
+        let config = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: Session.self, DailyStats.self, Achievement.self, Project.self, configurations: config)
+        let ctx = container.mainContext
+
+        let proj = Project(name: "FocusBar v3", colorHex: "#E8412C", weeklyGoalMinutes: 600)
+        ctx.insert(proj)
+
+        let s1 = Session(
+            startTime: Date().addingTimeInterval(-3600),
+            duration: 1500,
+            type: .pomodoro,
+            completed: true,
+            taskTitle: "Build Mixer",
+            projectId: proj.id,
+            projectName: proj.name
+        )
+        ctx.insert(s1)
+        try ctx.save()
+
+        let statsVM = StatsViewModel()
+        statsVM.timeRange = .daily
+        statsVM.loadStats(modelContext: ctx)
+        #expect(statsVM.focusScore > 0)
+        #expect(statsVM.projectBreakdown.first?.name == "FocusBar v3")
+        #expect(statsVM.projectBreakdown.first?.minutes == 25)
+
+        let md = ExportService().encodeMarkdown(sessions: [s1], dailyStats: [])
+        #expect(md.contains("# FocusBar Report"))
+        #expect(md.contains("FocusBar v3"))
+        #expect(md.contains("Build Mixer"))
+    }
+
+    @Test func widgetSnapshotPublishesAndReadsBack() {
+        let suite = "V3WidgetTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let service = WidgetSnapshotService(appGroupIdentifier: suite)
+        let snap = WidgetTimerSnapshot(
+            state: "running",
+            sessionType: "Focus",
+            formattedTime: "24:10",
+            progress: 0.03,
+            dailyCompleted: 2,
+            dailyGoal: 4,
+            currentStreak: 5,
+            activeTask: "Ship v3",
+            activeProject: "FocusBar",
+            updatedAt: Date()
+        )
+        service.publish(snap)
+        let loaded = WidgetSnapshotService.loadLatest(from: defaults)
+        #expect(loaded?.formattedTime == "24:10")
+        #expect(loaded?.activeProject == "FocusBar")
+        #expect(loaded?.dailyCompleted == 2)
+    }
+}

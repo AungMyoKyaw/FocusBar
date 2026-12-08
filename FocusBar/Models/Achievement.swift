@@ -3,10 +3,10 @@ import SwiftData
 
 @Model
 final class Achievement {
-    var id: UUID
-    var type: String
-    var unlockedAt: Date
-    var metadata: String?
+    var id: UUID = UUID()
+    var type: String = ""
+    var unlockedAt: Date = Date()
+    var metadata: String? = nil
 
     init(type: String, unlockedAt: Date = Date(), metadata: String? = nil) {
         self.id = UUID()

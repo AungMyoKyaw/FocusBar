@@ -120,6 +120,31 @@ struct GetFocusStatusIntent: AppIntent {
     }
 }
 
+struct FocusBarFocusFilter: SetFocusFilterIntent {
+    static let title: LocalizedStringResource = "Configure FocusBar"
+    static let description = IntentDescription("Customize FocusBar's distraction guard and break overlay whenever this macOS Focus Mode is active.")
+
+    @Parameter(title: "Enable Distraction Guard", default: true)
+    var enableDistractionGuard: Bool
+
+    @Parameter(title: "Enable Break Overlay", default: true)
+    var enableBreakOverlay: Bool
+
+    var displayRepresentation: DisplayRepresentation {
+        let guardLabel = enableDistractionGuard ? "Guard On" : "Guard Off"
+        let overlayLabel = enableBreakOverlay ? "Overlay On" : "Overlay Off"
+        return DisplayRepresentation(title: "FocusBar", subtitle: "\(guardLabel) · \(overlayLabel)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set(enableDistractionGuard, forKey: UserDefaultsKeys.distractionGuardEnabled)
+        UserDefaults.standard.set(enableBreakOverlay, forKey: UserDefaultsKeys.breakOverlayEnabled)
+        FocusBarCommandBridge.shared.timerViewModel?.syncActiveMonitors()
+        return .result()
+    }
+}
+
 struct FocusBarShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(

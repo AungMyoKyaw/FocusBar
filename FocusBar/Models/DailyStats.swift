@@ -3,12 +3,12 @@ import SwiftData
 
 @Model
 final class DailyStats {
-    var id: UUID
-    var date: Date
-    var pomodorosCompleted: Int
-    var totalFocusMinutes: Int
-    var streakMaintained: Bool
-    var xpEarned: Int
+    var id: UUID = UUID()
+    var date: Date = Date()
+    var pomodorosCompleted: Int = 0
+    var totalFocusMinutes: Int = 0
+    var streakMaintained: Bool = false
+    var xpEarned: Int = 0
 
     init(
         date: Date,

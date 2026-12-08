@@ -90,6 +90,16 @@ struct StatsView: View {
                     )
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Best day: \(viewModel.bestDayPomodoros) pomodoros")
+
+                    StatCard(
+                        title: "Focus Score",
+                        value: "\(viewModel.focusScore)",
+                        unit: "/100",
+                        icon: "sparkles",
+                        accent: .purple
+                    )
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Focus score: \(viewModel.focusScore) out of 100")
                 }
 
                 if !viewModel.heatmapDays.isEmpty {
@@ -104,6 +114,15 @@ struct StatsView: View {
                     DashboardChartCard(title: "Focus by Hour", badge: peakHourSummary) {
                         FocusByHourChart(data: viewModel.focusByHour)
                             .frame(height: 200)
+                    }
+
+                    if !viewModel.projectBreakdown.isEmpty {
+                        DashboardChartCard(title: "Time by Project", badge: "\(viewModel.projectBreakdown.count) active") {
+                            TaskBreakdownChart(
+                                data: viewModel.projectBreakdown.map { (title: $0.name, minutes: $0.minutes) }
+                            )
+                            .frame(height: max(140, CGFloat(min(viewModel.projectBreakdown.count, 8)) * 30))
+                        }
                     }
 
                     if !viewModel.taskBreakdown.isEmpty {

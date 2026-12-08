@@ -1,6 +1,7 @@
 import Foundation
 import Carbon.HIToolbox
 
+@MainActor
 final class GlobalHotkeyService {
     var onStartPause: (() -> Void)?
     var onReset: (() -> Void)?
@@ -11,15 +12,25 @@ final class GlobalHotkeyService {
     nonisolated(unsafe) private var resetRef: EventHotKeyRef?
     nonisolated(unsafe) private var skipRef: EventHotKeyRef?
     private var isRegistered = false
+    private let defaults: UserDefaults
 
     private static let signature: OSType = 0x46424152 // 'FBAR'
 
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
     func setEnabled(_ enabled: Bool) {
         if enabled {
-            register()
+            reregister()
         } else {
             unregister()
         }
+    }
+
+    func reregister() {
+        unregister()
+        register()
     }
 
     func register() {
@@ -47,8 +58,9 @@ final class GlobalHotkeyService {
                     &hotKeyID
                 )
                 guard err == noErr else { return err }
+                let id = hotKeyID.id
                 DispatchQueue.main.async {
-                    service.handleHotKey(id: hotKeyID.id)
+                    service.handleHotKey(id: id)
                 }
                 return noErr
             },
@@ -63,13 +75,16 @@ final class GlobalHotkeyService {
             return
         }
 
-        let modifiers = UInt32(cmdKey | optionKey | controlKey)
-        RegisterEventHotKey(UInt32(kVK_ANSI_S), modifiers, EventHotKeyID(signature: Self.signature, id: 1), GetApplicationEventTarget(), 0, &startPauseRef)
-        RegisterEventHotKey(UInt32(kVK_ANSI_R), modifiers, EventHotKeyID(signature: Self.signature, id: 2), GetApplicationEventTarget(), 0, &resetRef)
-        RegisterEventHotKey(UInt32(kVK_ANSI_N), modifiers, EventHotKeyID(signature: Self.signature, id: 3), GetApplicationEventTarget(), 0, &skipRef)
+        let startPause = HotkeyBinding.load(forKey: UserDefaultsKeys.hotkeyStartPause, default: .defaultStartPause, from: defaults)
+        let reset = HotkeyBinding.load(forKey: UserDefaultsKeys.hotkeyReset, default: .defaultReset, from: defaults)
+        let skip = HotkeyBinding.load(forKey: UserDefaultsKeys.hotkeySkip, default: .defaultSkip, from: defaults)
+
+        RegisterEventHotKey(startPause.keyCode, startPause.carbonModifiers, EventHotKeyID(signature: Self.signature, id: 1), GetApplicationEventTarget(), 0, &startPauseRef)
+        RegisterEventHotKey(reset.keyCode, reset.carbonModifiers, EventHotKeyID(signature: Self.signature, id: 2), GetApplicationEventTarget(), 0, &resetRef)
+        RegisterEventHotKey(skip.keyCode, skip.carbonModifiers, EventHotKeyID(signature: Self.signature, id: 3), GetApplicationEventTarget(), 0, &skipRef)
 
         isRegistered = true
-        LoggingService.logInfo("Global hotkeys registered (Ctrl+Opt+Cmd+S/R/N)", category: .timer)
+        LoggingService.logInfo("Global hotkeys registered (\(startPause.displayString) / \(reset.displayString) / \(skip.displayString))", category: .timer)
     }
 
     func unregister() {

@@ -7,50 +7,86 @@ import os
 final class SoundService {
     private var audioEngine: AVAudioEngine?
     private var sourceNode: AVAudioSourceNode?
+    private var customChimePlayer: AVAudioPlayer?
     private var currentMode: AmbientSoundMode = .off
     private var currentVolume: Float = 0.35
+    private var currentMix: SoundscapeMix = .deepRain
     nonisolated(unsafe) private var configChangeObserver: NSObjectProtocol?
 
     private struct ControlState: Sendable {
         var mode: AmbientSoundMode = .off
         var targetVolume: Float = 0.35
+        var brown: Float = 0
+        var pink: Float = 0
+        var white: Float = 0
+        var rain: Float = 0
+        var wind: Float = 0
+        var fireplace: Float = 0
+        var binaural: Float = 0
+        var swissTick: Float = 0
     }
 
     /// Render-thread-only DSP state; never touched outside the AVAudioSourceNode render callback.
     private final class RenderDSPState: @unchecked Sendable {
         var brownLast: Float = 0
+        var pinkB0: Float = 0
+        var pinkB1: Float = 0
+        var pinkB2: Float = 0
         var rainFilter: Float = 0
+        var windFilter: Float = 0
+        var windLFO: Double = 0
+        var fireFilter: Float = 0
+        var fireCrackleRemaining: Int = 0
+        var binauralPhaseL: Double = 0
+        var binauralPhaseR: Double = 0
         var tickSampleCounter: Int = 0
         var tickBurstRemaining: Int = 0
         var seed: UInt64 = 0x5DEECE66D
         var smoothedVolume: Float = 0
-        var activeMode: AmbientSoundMode = .off
+        var activeControl = ControlState()
     }
 
     private let controlLock = OSAllocatedUnfairLock(initialState: ControlState())
 
-    func playChime(_ sound: ChimeSound, volume: Float = 0.7) {
+    func playChime(_ sound: ChimeSound, volume: Float = 0.7, customFilePath: String? = nil) {
+        let clampedVol = min(max(volume, 0), 1)
+        if let customFilePath, !customFilePath.isEmpty {
+            let url = URL(fileURLWithPath: customFilePath)
+            if FileManager.default.fileExists(atPath: url.path) {
+                do {
+                    let player = try AVAudioPlayer(contentsOf: url)
+                    player.volume = clampedVol
+                    player.play()
+                    self.customChimePlayer = player
+                    return
+                } catch {
+                    LoggingService.logError(.unknown("Custom chime failed: \(error.localizedDescription)"), context: "SoundService")
+                }
+            }
+        }
+
         guard let name = sound.systemSoundName else { return }
         guard let nsSound = NSSound(named: NSSound.Name(name)) else {
             NSSound.beep()
             return
         }
-        nsSound.volume = min(max(volume, 0), 1)
+        nsSound.volume = clampedVol
         nsSound.play()
     }
 
-    func startAmbient(mode: AmbientSoundMode, volume: Float) {
+    func startAmbient(mode: AmbientSoundMode, volume: Float, mix: SoundscapeMix? = nil) {
         let clampedVolume = min(max(volume, 0), 1)
         currentVolume = clampedVolume
-        controlLock.withLock { state in
-            state.mode = mode
-            state.targetVolume = clampedVolume
+        if let mix {
+            currentMix = mix
         }
 
         if mode == .off {
             stopAmbient()
             return
         }
+
+        applyControlState(mode: mode, volume: clampedVolume, mix: currentMix)
 
         if currentMode != .off && audioEngine?.isRunning == true {
             currentMode = mode
@@ -59,6 +95,13 @@ final class SoundService {
 
         currentMode = mode
         setupAndStartEngine()
+    }
+
+    func updateMix(_ mix: SoundscapeMix) {
+        currentMix = mix
+        if currentMode == .customMix {
+            applyControlState(mode: .customMix, volume: currentVolume, mix: mix)
+        }
     }
 
     func updateAmbientVolume(_ volume: Float) {
@@ -82,6 +125,36 @@ final class SoundService {
         currentMode != .off && audioEngine?.isRunning == true
     }
 
+    private func applyControlState(mode: AmbientSoundMode, volume: Float, mix: SoundscapeMix) {
+        controlLock.withLock { state in
+            state.mode = mode
+            state.targetVolume = volume
+            switch mode {
+            case .off:
+                state.brown = 0; state.pink = 0; state.white = 0; state.rain = 0
+                state.wind = 0; state.fireplace = 0; state.binaural = 0; state.swissTick = 0
+            case .brownNoise:
+                state.brown = 1; state.pink = 0; state.white = 0; state.rain = 0
+                state.wind = 0; state.fireplace = 0; state.binaural = 0; state.swissTick = 0
+            case .rain:
+                state.brown = 0; state.pink = 0; state.white = 0; state.rain = 1
+                state.wind = 0; state.fireplace = 0; state.binaural = 0; state.swissTick = 0
+            case .swissTick:
+                state.brown = 0; state.pink = 0; state.white = 0; state.rain = 0
+                state.wind = 0; state.fireplace = 0; state.binaural = 0; state.swissTick = 1
+            case .customMix:
+                state.brown = mix.level(for: .brownNoise)
+                state.pink = mix.level(for: .pinkNoise)
+                state.white = mix.level(for: .whiteNoise)
+                state.rain = mix.level(for: .rain)
+                state.wind = mix.level(for: .wind)
+                state.fireplace = mix.level(for: .fireplace)
+                state.binaural = mix.level(for: .binauralGamma)
+                state.swissTick = mix.level(for: .swissTick)
+            }
+        }
+    }
+
     private func teardownEngine() {
         if let configChangeObserver {
             NotificationCenter.default.removeObserver(configChangeObserver)
@@ -101,58 +174,111 @@ final class SoundService {
         let engine = AVAudioEngine()
         let format = engine.outputNode.inputFormat(forBus: 0)
         let sampleRate = max(format.sampleRate, 44_100)
-        let renderFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) ?? format
+        // Stereo format so binaural beats (200Hz L / 240Hz R = 40Hz Gamma) work natively!
+        let renderFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) ?? format
         let lock = controlLock
         let dsp = RenderDSPState()
-        dsp.activeMode = currentMode
+        dsp.activeControl = lock.withLock { $0 }
 
         let node = AVAudioSourceNode(format: renderFormat) { _, _, frameCount, audioBufferList -> OSStatus in
-            let control = lock.withLockIfAvailable { $0 }
-            if let control {
-                dsp.activeMode = control.mode
+            if let control = lock.withLockIfAvailable({ $0 }) {
+                dsp.activeControl = control
             }
-            let targetVol = control?.targetVolume ?? dsp.smoothedVolume
-
+            let c = dsp.activeControl
+            let targetVol = c.targetVolume
             let ablPointer = UnsafeMutableAudioBufferListPointer(audioBufferList)
             let frames = Int(frameCount)
             let tickInterval = Int(sampleRate)
-            let mode = dsp.activeMode
             let rampCoeff: Float = 0.002
+            let twoPi = 2.0 * Double.pi
+            let binStepL = twoPi * 200.0 / sampleRate
+            let binStepR = twoPi * 240.0 / sampleRate
+            let windLFOStep = twoPi * 0.14 / sampleRate
 
-            for buffer in ablPointer {
-                guard let ptr = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
-                for i in 0..<frames {
-                    dsp.smoothedVolume += (targetVol - dsp.smoothedVolume) * rampCoeff
-                    dsp.seed = dsp.seed &* 6364136223846793005 &+ 1442695040888963407
-                    let white = Float(Int32(truncatingIfNeeded: dsp.seed >> 32)) / Float(Int32.max)
-                    var sample: Float = 0
+            guard ablPointer.count >= 1,
+                  let leftPtr = ablPointer[0].mData?.assumingMemoryBound(to: Float.self) else {
+                return noErr
+            }
+            let rightPtr = ablPointer.count > 1
+                ? ablPointer[1].mData?.assumingMemoryBound(to: Float.self)
+                : nil
 
-                    switch mode {
-                    case .off:
-                        sample = 0
-                    case .brownNoise:
-                        dsp.brownLast = (dsp.brownLast + (0.02 * white)) / 1.02
-                        sample = dsp.brownLast * 3.2
-                    case .rain:
-                        dsp.rainFilter = dsp.rainFilter * 0.88 + white * 0.12
-                        let droplet = (abs(white) > 0.996) ? white * 0.35 : 0
-                        sample = dsp.rainFilter * 1.4 + droplet
-                    case .swissTick:
-                        dsp.tickSampleCounter += 1
-                        if dsp.tickSampleCounter >= tickInterval {
-                            dsp.tickSampleCounter = 0
-                            dsp.tickBurstRemaining = Int(sampleRate * 0.012)
-                        }
-                        if dsp.tickBurstRemaining > 0 {
-                            let env = Float(dsp.tickBurstRemaining) / Float(max(1, Int(sampleRate * 0.012)))
-                            sample = white * env * 0.45
-                            dsp.tickBurstRemaining -= 1
-                        } else {
-                            sample = 0
-                        }
+            for i in 0..<frames {
+                dsp.smoothedVolume += (targetVol - dsp.smoothedVolume) * rampCoeff
+                dsp.seed = dsp.seed &* 6364136223846793005 &+ 1442695040888963407
+                let white = Float(Int32(truncatingIfNeeded: dsp.seed >> 32)) / Float(Int32.max)
+
+                var mono: Float = 0
+
+                if c.brown > 0.001 {
+                    dsp.brownLast = (dsp.brownLast + (0.02 * white)) / 1.02
+                    mono += dsp.brownLast * 3.2 * c.brown
+                }
+                if c.pink > 0.001 {
+                    dsp.pinkB0 = 0.99765 * dsp.pinkB0 + white * 0.0990460
+                    dsp.pinkB1 = 0.96300 * dsp.pinkB1 + white * 0.2965164
+                    dsp.pinkB2 = 0.57000 * dsp.pinkB2 + white * 1.0526913
+                    let pink = (dsp.pinkB0 + dsp.pinkB1 + dsp.pinkB2 + white * 0.1848) * 0.22
+                    mono += pink * c.pink
+                }
+                if c.white > 0.001 {
+                    mono += white * 0.25 * c.white
+                }
+                if c.rain > 0.001 {
+                    dsp.rainFilter = dsp.rainFilter * 0.88 + white * 0.12
+                    let droplet = (abs(white) > 0.996) ? white * 0.35 : 0
+                    mono += (dsp.rainFilter * 1.4 + droplet) * c.rain
+                }
+                if c.wind > 0.001 {
+                    dsp.windLFO += windLFOStep
+                    if dsp.windLFO >= twoPi { dsp.windLFO -= twoPi }
+                    let lfo = Float(0.5 + 0.5 * sin(dsp.windLFO))
+                    let alpha: Float = 0.03 + 0.06 * lfo
+                    dsp.windFilter = dsp.windFilter * (1.0 - alpha) + white * alpha
+                    mono += dsp.windFilter * (1.5 + 1.2 * lfo) * c.wind
+                }
+                if c.fireplace > 0.001 {
+                    dsp.fireFilter = dsp.fireFilter * 0.96 + white * 0.04
+                    if dsp.fireCrackleRemaining == 0 && abs(white) > 0.9992 {
+                        dsp.fireCrackleRemaining = Int(sampleRate * 0.006)
                     }
+                    var crackle: Float = 0
+                    if dsp.fireCrackleRemaining > 0 {
+                        crackle = white * 0.55
+                        dsp.fireCrackleRemaining -= 1
+                    }
+                    mono += (dsp.fireFilter * 2.4 + crackle) * c.fireplace
+                }
+                if c.swissTick > 0.001 {
+                    dsp.tickSampleCounter += 1
+                    if dsp.tickSampleCounter >= tickInterval {
+                        dsp.tickSampleCounter = 0
+                        dsp.tickBurstRemaining = Int(sampleRate * 0.012)
+                    }
+                    if dsp.tickBurstRemaining > 0 {
+                        let env = Float(dsp.tickBurstRemaining) / Float(max(1, Int(sampleRate * 0.012)))
+                        mono += white * env * 0.45 * c.swissTick
+                        dsp.tickBurstRemaining -= 1
+                    }
+                }
 
-                    ptr[i] = max(-0.9, min(0.9, sample * dsp.smoothedVolume * 0.35))
+                var sampleL = mono
+                var sampleR = mono
+
+                if c.binaural > 0.001 {
+                    dsp.binauralPhaseL += binStepL
+                    dsp.binauralPhaseR += binStepR
+                    if dsp.binauralPhaseL >= twoPi { dsp.binauralPhaseL -= twoPi }
+                    if dsp.binauralPhaseR >= twoPi { dsp.binauralPhaseR -= twoPi }
+                    let amp = 0.16 * c.binaural
+                    sampleL += Float(sin(dsp.binauralPhaseL)) * amp
+                    sampleR += Float(sin(dsp.binauralPhaseR)) * amp
+                }
+
+                let gain = dsp.smoothedVolume * 0.35
+                leftPtr[i] = max(-0.9, min(0.9, sampleL * gain))
+                if let rightPtr {
+                    rightPtr[i] = max(-0.9, min(0.9, sampleR * gain))
                 }
             }
             return noErr

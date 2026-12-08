@@ -132,6 +132,32 @@ final class StatsViewModel {
         dailyStats.map(\.pomodorosCompleted).max() ?? 0
     }
 
+    var focusScore: Int {
+        guard !completedPomodoros.isEmpty else { return 0 }
+        let dailyGoal = max(1, UserDefaults.standard.integer(forKey: UserDefaultsKeys.dailyGoal))
+        let daysSpan: Double = switch timeRange {
+        case .daily: 1
+        case .weekly: 7
+        case .monthly: 30
+        case .yearly: 365
+        case .allTime: max(1, Double(Set(completedPomodoros.map { Calendar.current.startOfDay(for: $0.startTime) }).count))
+        }
+        let targetSessions = Double(dailyGoal) * min(daysSpan, 30)
+        let volumeRatio = min(1.0, Double(completedPomodoros.count) / max(1, targetSessions))
+        let avgDurationRatio = min(1.0, Double(averageSessionMinutes) / 25.0)
+        return min(100, max(1, Int(((volumeRatio * 0.7) + (avgDurationRatio * 0.3)) * 100.0)))
+    }
+
+    var projectBreakdown: [(name: String, minutes: Int)] {
+        var breakdown = [String: Int]()
+        for session in completedPomodoros {
+            let key = session.projectName ?? session.tag.map { "#\($0)" } ?? "Unassigned"
+            breakdown[key, default: 0] += max(1, session.duration / 60)
+        }
+        return breakdown.map { (name: $0.key, minutes: $0.value) }
+            .sorted { $0.minutes > $1.minutes }
+    }
+
     var focusByHour: [(hour: Int, count: Int)] {
         var hourCounts = [Int: Int]()
         for session in completedPomodoros {

@@ -108,6 +108,81 @@ final class ExportService {
         }
     }
 
+    func encodeMarkdown(sessions: [Session], dailyStats: [DailyStats]) -> String {
+        let completedPomodoros = sessions.filter { $0.completed && $0.type == SessionType.pomodoro.rawValue }
+        let totalMinutes = completedPomodoros.reduce(0) { $0 + max(1, $1.duration / 60) }
+        let totalHours = Double(totalMinutes) / 60.0
+
+        var lines: [String] = []
+        let df = DateFormatter()
+        df.dateStyle = .medium
+        df.timeStyle = .short
+
+        lines.append("# FocusBar Report")
+        lines.append("")
+        lines.append("- **Generated**: \(df.string(from: Date()))")
+        lines.append("- **Completed Focus Sessions**: \(completedPomodoros.count)")
+        lines.append(String(format: "- **Total Focus Time**: %.1f hours (%d minutes)", totalHours, totalMinutes))
+        lines.append("")
+
+        var byProject: [String: Int] = [:]
+        for s in completedPomodoros {
+            let key = s.projectName ?? s.tag.map { "#\($0)" } ?? "Unassigned"
+            byProject[key, default: 0] += max(1, s.duration / 60)
+        }
+        if !byProject.isEmpty {
+            lines.append("## Breakdown by Project / Tag")
+            lines.append("")
+            lines.append("| Project / Tag | Focus Time |")
+            lines.append("| :--- | ---: |")
+            for (name, mins) in byProject.sorted(by: { $0.value > $1.value }) {
+                lines.append("| \(name) | \(mins) min |")
+            }
+            lines.append("")
+        }
+
+        if !completedPomodoros.isEmpty {
+            lines.append("## Recent Sessions")
+            lines.append("")
+            lines.append("| Date | Task | Project | Duration |")
+            lines.append("| :--- | :--- | :--- | ---: |")
+            for s in completedPomodoros.sorted(by: { $0.startTime > $1.startTime }).prefix(50) {
+                let task = s.displayTaskTitle.replacingOccurrences(of: "|", with: "/")
+                let proj = (s.projectName ?? "—").replacingOccurrences(of: "|", with: "/")
+                lines.append("| \(df.string(from: s.startTime)) | \(task) | \(proj) | \(max(1, s.duration / 60))m |")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    func exportMarkdown(sessions: [Session], dailyStats: [DailyStats]) async throws -> URL? {
+        let md = encodeMarkdown(sessions: sessions, dailyStats: dailyStats)
+        guard let data = md.data(using: .utf8) else {
+            throw AppError.exportFailed("Failed to encode Markdown UTF-8 data")
+        }
+
+        let panel = NSSavePanel()
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        panel.nameFieldStringValue = "focusbar-report-\(formatter.string(from: Date())).md"
+        panel.allowedContentTypes = [.plainText]
+
+        let response: NSApplication.ModalResponse
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            response = await panel.beginSheetModal(for: window)
+        } else {
+            response = panel.runModal()
+        }
+        guard response == .OK, let url = panel.url else { return nil }
+
+        do {
+            try data.write(to: url)
+            return url
+        } catch {
+            throw AppError.exportFailed("Failed to write Markdown report: \(error.localizedDescription)")
+        }
+    }
+
     func exportCSV(sessions: [Session]) async throws -> URL? {
         let csv = encodeCSV(sessions: sessions)
         guard let data = csv.data(using: .utf8) else {

@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import AppKit
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
@@ -132,6 +133,7 @@ struct SettingsView: View {
                     Stepper("Pre-break warning: \(viewModel.breakOverlayWarningSeconds)s", value: $viewModel.breakOverlayWarningSeconds, in: 0...60, step: 5)
                         .monospacedDigit()
                     Toggle("Pause during calls & screen sharing", isOn: $viewModel.breakOverlaySuppressInCalls)
+                    Toggle("Show 4-4-4-4 breathing cue on break overlay", isOn: $viewModel.breakBreathingGuideEnabled)
                 }
                 Button("Preview Break Overlay") {
                     timerViewModel?.previewBreakOverlay()
@@ -181,9 +183,39 @@ struct SettingsView: View {
                 Slider(value: $viewModel.soundVolume, in: 0...1) {
                     Text("Chime Volume")
                 }
+
+                HStack {
+                    Text("Custom Focus Chime")
+                    Spacer()
+                    Text(viewModel.customFocusChimePath.isEmpty ? "Built-in" : URL(fileURLWithPath: viewModel.customFocusChimePath).lastPathComponent)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Button("Import...") { importCustomChime(forFocus: true) }
+                        .controlSize(.small)
+                    if !viewModel.customFocusChimePath.isEmpty {
+                        Button("Clear") { viewModel.customFocusChimePath = "" }
+                            .controlSize(.small)
+                    }
+                }
+
+                HStack {
+                    Text("Custom Break Chime")
+                    Spacer()
+                    Text(viewModel.customBreakChimePath.isEmpty ? "Built-in" : URL(fileURLWithPath: viewModel.customBreakChimePath).lastPathComponent)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Button("Import...") { importCustomChime(forFocus: false) }
+                        .controlSize(.small)
+                    if !viewModel.customBreakChimePath.isEmpty {
+                        Button("Clear") { viewModel.customBreakChimePath = "" }
+                            .controlSize(.small)
+                    }
+                }
             }
 
-            Section("Offline Ambient Soundscape") {
+            Section("Offline Ambient Soundscape & Mixer") {
                 Picker("Focus Sound", selection: $viewModel.ambientSoundMode) {
                     ForEach(AmbientSoundMode.allCases, id: \.rawValue) { mode in
                         Text(mode.displayName).tag(mode.rawValue)
@@ -196,10 +228,44 @@ struct SettingsView: View {
                 }
 
                 Slider(value: $viewModel.ambientVolume, in: 0...1) {
-                    Text("Ambient Volume")
+                    Text("Master Ambient Volume")
                 }
                 .onChange(of: viewModel.ambientVolume) { _, newVol in
                     timerViewModel?.soundService.updateAmbientVolume(Float(newVol))
+                }
+
+                if viewModel.ambientSoundMode == AmbientSoundMode.customMix.rawValue {
+                    HStack(spacing: 6) {
+                        Button("Deep Rain") { applyMix(.deepRain) }
+                        Button("Cozy Study") { applyMix(.cozyStudy) }
+                        Button("Gamma 40Hz") { applyMix(.gammaFocus) }
+                        Button("Swiss Desk") { applyMix(.swissDesk) }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    ForEach(SoundscapeLayer.allCases) { layer in
+                        HStack(spacing: 8) {
+                            Image(systemName: layer.symbolName)
+                                .frame(width: 16)
+                                .foregroundStyle(.secondary)
+                            Text(layer.displayName)
+                                .font(.caption)
+                                .frame(width: 120, alignment: .leading)
+                            Slider(
+                                value: Binding(
+                                    get: { Double(viewModel.soundscapeMix.level(for: layer)) },
+                                    set: { newVal in
+                                        var updated = viewModel.soundscapeMix
+                                        updated.setLevel(Float(newVal), for: layer)
+                                        viewModel.soundscapeMix = updated
+                                        timerViewModel?.soundService.updateMix(updated)
+                                    }
+                                ),
+                                in: 0...1
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -215,14 +281,40 @@ struct SettingsView: View {
                     .onChange(of: viewModel.globalHotkeysEnabled) { _, _ in
                         timerViewModel?.refreshHotkeysFromDefaults()
                     }
-                Text("Start/Pause: Ctrl + Opt + Cmd + S   ·   Reset: + R   ·   Skip: + N")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if viewModel.globalHotkeysEnabled {
+                    HotkeyRecorderRow(title: "Start / Pause", binding: $viewModel.hotkeyStartPause) {
+                        timerViewModel?.refreshHotkeysFromDefaults()
+                    }
+                    HotkeyRecorderRow(title: "Reset Timer", binding: $viewModel.hotkeyReset) {
+                        timerViewModel?.refreshHotkeysFromDefaults()
+                    }
+                    HotkeyRecorderRow(title: "Skip Session", binding: $viewModel.hotkeySkip) {
+                        timerViewModel?.refreshHotkeysFromDefaults()
+                    }
+                    Button("Reset Shortcuts to Defaults") {
+                        viewModel.resetHotkeysToDefaults()
+                        timerViewModel?.refreshHotkeysFromDefaults()
+                    }
+                    .controlSize(.small)
+                }
             }
 
             Section("Apple Calendar") {
                 Toggle("Log completed focus sessions to Calendar", isOn: $viewModel.calendarSyncEnabled)
                 TextField("Calendar Name", text: $viewModel.calendarName)
+                Toggle("Warn before upcoming meetings & offer auto-fit", isOn: $viewModel.calendarMeetingGuardEnabled)
+            }
+
+            Section("Apple Shortcuts & Automation") {
+                TextField("Shortcut on Focus Start", text: $viewModel.shortcutOnFocusStart, prompt: Text("e.g. Enable Work Focus"))
+                TextField("Shortcut on Break Start", text: $viewModel.shortcutOnBreakStart, prompt: Text("Optional Shortcut name"))
+                TextField("Shortcut on Session Complete", text: $viewModel.shortcutOnSessionComplete, prompt: Text("Optional Shortcut name"))
+#if !MAC_APP_STORE
+                Toggle("Auto-pause Apple Music & Spotify on breaks", isOn: $viewModel.mediaAutoPauseEnabled)
+#endif
+                Text("Configure FocusBar in System Settings → Focus Filters to react to macOS Focus Modes automatically.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Idle & Distraction Guard") {
@@ -318,6 +410,8 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            ProjectsSettingsSection()
         }
         .formStyle(.grouped)
     }
@@ -351,7 +445,24 @@ struct SettingsView: View {
                             }
                         }
                     }
+
+                    Button("Export Markdown...") {
+                        runDataTask {
+                            let sessions = try modelContext.fetch(FetchDescriptor<Session>())
+                            let stats = try modelContext.fetch(FetchDescriptor<DailyStats>())
+                            if let url = try await exportService.exportMarkdown(sessions: sessions, dailyStats: stats) {
+                                dataStatusMessage = "Exported Markdown to \(url.lastPathComponent)"
+                            }
+                        }
+                    }
                 }
+            }
+
+            Section("iCloud Sync (Opt-in)") {
+                Toggle("Sync sessions & projects via private iCloud", isOn: $viewModel.iCloudSyncEnabled)
+                Text("Off by default (zero network calls). Uses your own private Apple iCloud container — zero developer servers or telemetry. Relaunch FocusBar after changing.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Restore") {
@@ -469,6 +580,39 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func applyMix(_ mix: SoundscapeMix) {
+        viewModel.soundscapeMix = mix
+        timerViewModel?.soundService.updateMix(mix)
+    }
+
+    private func importCustomChime(forFocus: Bool) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let srcURL = panel.url else { return }
+
+        let fm = FileManager.default
+        if let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            let chimesDir = appSupport.appendingPathComponent("FocusBar/CustomChimes", isDirectory: true)
+            try? fm.createDirectory(at: chimesDir, withIntermediateDirectories: true)
+            let dest = chimesDir.appendingPathComponent(srcURL.lastPathComponent)
+            try? fm.removeItem(at: dest)
+            if (try? fm.copyItem(at: srcURL, to: dest)) != nil {
+                if forFocus {
+                    viewModel.customFocusChimePath = dest.path
+                } else {
+                    viewModel.customBreakChimePath = dest.path
+                }
+                return
+            }
+        }
+        if forFocus {
+            viewModel.customFocusChimePath = srcURL.path
+        } else {
+            viewModel.customBreakChimePath = srcURL.path
+        }
     }
 
     private func runDataTask(_ action: @escaping () async throws -> Void) {

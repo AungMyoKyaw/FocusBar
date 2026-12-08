@@ -9,6 +9,7 @@ struct MenuBarView: View {
     @AppStorage(UserDefaultsKeys.pomodoroDuration) private var pomodoroDuration = Constants.defaultPomodoroDuration
     @AppStorage(UserDefaultsKeys.shortBreakDuration) private var shortBreakDuration = Constants.defaultShortBreakDuration
     @AppStorage(UserDefaultsKeys.longBreakDuration) private var longBreakDuration = Constants.defaultLongBreakDuration
+    @Query(sort: \Project.createdAt, order: .forward) private var projects: [Project]
     @State var timerViewModel: TimerViewModel
     @FocusState private var isTaskFieldFocused: Bool
     var onOpenWindow: ((String) -> Void)? = nil
@@ -33,6 +34,12 @@ struct MenuBarView: View {
                 reminderCompleteBanner(reminder: promptReminder)
             }
 
+            if timerViewModel.timerState == .idle,
+               let meeting = timerViewModel.upcomingMeeting,
+               meeting.minutesUntilStart() <= 60 {
+                upcomingMeetingBanner(meeting: meeting)
+            }
+
             headerSection
             timerRingSection
             controlsSection
@@ -53,9 +60,14 @@ struct MenuBarView: View {
             navigationDock
         }
         .padding(14)
-        .frame(width: 318)
+        .frame(width: 336)
         .onAppear {
             timerViewModel.modelContext = modelContext
+            timerViewModel.refreshUpcomingMeeting()
+            if let pid = timerViewModel.selectedProjectId,
+               let match = projects.first(where: { $0.id == pid }) {
+                timerViewModel.selectedProjectName = match.name
+            }
         }
         .contextMenu {
             if timerViewModel.timerState == .idle {
@@ -94,6 +106,31 @@ struct MenuBarView: View {
             Button("Keep") { timerViewModel.dismissIdlePrompt() }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
+        }
+        .padding(8)
+        .focusCardSurface()
+    }
+
+    private func upcomingMeetingBanner(meeting: UpcomingMeeting) -> some View {
+        let minsUntil = meeting.minutesUntilStart()
+        let fitMinutes = meeting.suggestedFocusMinutes()
+        return HStack(spacing: 8) {
+            Image(systemName: "calendar.badge.clock")
+                .font(.caption)
+                .foregroundStyle(.blue)
+            Text("\(meeting.title) in \(minsUntil)m")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+            Spacer()
+            if let fitMinutes {
+                Button("Fit \(fitMinutes)m") {
+                    timerViewModel.selectSessionType(.pomodoro)
+                    timerViewModel.startFocus(duration: fitMinutes)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
+                .controlSize(.mini)
+            }
         }
         .padding(8)
         .focusCardSurface()
@@ -217,18 +254,20 @@ struct MenuBarView: View {
         let completed = timerViewModel.completedPomodorosInCycle
 
         return HStack(spacing: 4) {
-            HStack(spacing: 2.5) {
-                ForEach(0..<total, id: \.self) { index in
+            HStack(spacing: 2) {
+                ForEach(0..<min(total, 6), id: \.self) { index in
                     Circle()
                         .fill(index < completed ? activeAccent : Color.primary.opacity(0.18))
-                        .frame(width: 4.5, height: 4.5)
+                        .frame(width: 4, height: 4)
                 }
             }
             Text("\(completed)/\(total)")
                 .font(.caption2.weight(.medium))
                 .monospacedDigit()
+                .lineLimit(1)
                 .foregroundStyle(.secondary)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(completed) of \(total) focus sessions in cycle")
     }
@@ -299,9 +338,7 @@ struct MenuBarView: View {
         }
         .frame(width: FocusBarTheme.ringSize, height: FocusBarTheme.ringSize)
         .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(isIdle ? "Ready: \(timeText)" : "Time remaining: \(timeText)")
-        .accessibilityValue(statusCaption)
+        .accessibilityElement(children: .contain)
     }
 
     private var idleDurationFormatted: String {
@@ -450,6 +487,38 @@ struct MenuBarView: View {
                 .textFieldStyle(.plain)
                 .font(.caption)
                 .focused($isTaskFieldFocused)
+
+            if !projects.isEmpty {
+                Menu {
+                    Button("No Project") {
+                        timerViewModel.selectedProjectId = nil
+                        timerViewModel.selectedProjectName = nil
+                    }
+                    Divider()
+                    ForEach(projects) { project in
+                        Button(project.name) {
+                            timerViewModel.selectedProjectId = project.id
+                            timerViewModel.selectedProjectName = project.name
+                        }
+                    }
+                } label: {
+                    let activeProj = projects.first(where: { $0.id == timerViewModel.selectedProjectId })
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(activeProj?.color ?? Color.secondary.opacity(0.4))
+                            .frame(width: 6, height: 6)
+                        Text(activeProj?.name ?? "Project")
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(activeProj == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
 
             Menu {
                 Button("No Tag") { timerViewModel.quickTaskTag = "" }

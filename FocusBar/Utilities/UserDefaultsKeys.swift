@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-enum UserDefaultsKeys {
+nonisolated enum UserDefaultsKeys {
     static let pomodoroDuration = "focusBar.timer.pomodoroDuration"
     static let shortBreakDuration = "focusBar.timer.shortBreakDuration"
     static let longBreakDuration = "focusBar.timer.longBreakDuration"
@@ -55,6 +55,22 @@ enum UserDefaultsKeys {
     static let dailyGoal = "focusBar.gamification.dailyGoal"
 
     static let hasCompletedOnboarding = "focusBar.onboarding.hasCompletedOnboarding"
+
+    // v3.0 Pro Features (100% Free)
+    static let iCloudSyncEnabled = "focusBar.sync.iCloudEnabled"
+    static let selectedProjectId = "focusBar.session.selectedProjectId"
+    static let soundscapeMixData = "focusBar.audio.soundscapeMixData"
+    static let customFocusChimePath = "focusBar.audio.customFocusChimePath"
+    static let customBreakChimePath = "focusBar.audio.customBreakChimePath"
+    static let hotkeyStartPause = "focusBar.hotkeys.startPause"
+    static let hotkeyReset = "focusBar.hotkeys.reset"
+    static let hotkeySkip = "focusBar.hotkeys.skip"
+    static let shortcutOnFocusStart = "focusBar.automation.shortcutOnFocusStart"
+    static let shortcutOnBreakStart = "focusBar.automation.shortcutOnBreakStart"
+    static let shortcutOnSessionComplete = "focusBar.automation.shortcutOnSessionComplete"
+    static let mediaAutoPauseEnabled = "focusBar.automation.mediaAutoPauseEnabled"
+    static let calendarMeetingGuardEnabled = "focusBar.integrations.calendarMeetingGuardEnabled"
+    static let breakBreathingGuideEnabled = "focusBar.timer.breakBreathingGuideEnabled"
 }
 
 enum MenuBarDisplayMode: String, CaseIterable {
@@ -108,11 +124,12 @@ enum ChimeSound: String, CaseIterable, Codable {
     }
 }
 
-enum AmbientSoundMode: String, CaseIterable, Codable {
+nonisolated enum AmbientSoundMode: String, CaseIterable, Codable, Sendable {
     case off
     case brownNoise
     case rain
     case swissTick
+    case customMix
 
     var displayName: String {
         switch self {
@@ -120,6 +137,7 @@ enum AmbientSoundMode: String, CaseIterable, Codable {
         case .brownNoise: return "Brown Noise"
         case .rain: return "Soft Rain"
         case .swissTick: return "Swiss Tick"
+        case .customMix: return "Soundscape Mix"
         }
     }
 
@@ -129,7 +147,141 @@ enum AmbientSoundMode: String, CaseIterable, Codable {
         case .brownNoise: return "waveform"
         case .rain: return "cloud.rain"
         case .swissTick: return "metronome"
+        case .customMix: return "slider.horizontal.3"
         }
+    }
+}
+
+nonisolated enum SoundscapeLayer: String, CaseIterable, Codable, Identifiable, Sendable {
+    case brownNoise
+    case pinkNoise
+    case whiteNoise
+    case rain
+    case wind
+    case fireplace
+    case binauralGamma
+    case swissTick
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .brownNoise: return "Brown Noise"
+        case .pinkNoise: return "Pink Noise"
+        case .whiteNoise: return "White Noise"
+        case .rain: return "Soft Rain"
+        case .wind: return "Gentle Wind"
+        case .fireplace: return "Fireplace Crackle"
+        case .binauralGamma: return "Binaural 40Hz Focus"
+        case .swissTick: return "Swiss Tick"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .brownNoise: return "waveform"
+        case .pinkNoise: return "waveform.path"
+        case .whiteNoise: return "dot.radiowaves.left.and.right"
+        case .rain: return "cloud.rain"
+        case .wind: return "wind"
+        case .fireplace: return "flame"
+        case .binauralGamma: return "headphones"
+        case .swissTick: return "metronome"
+        }
+    }
+}
+
+nonisolated struct SoundscapeMix: Codable, Equatable, Sendable {
+    var levels: [String: Float]
+
+    init(levels: [SoundscapeLayer: Float] = [:]) {
+        var dict = [String: Float]()
+        for (layer, value) in levels {
+            dict[layer.rawValue] = min(max(value, 0), 1)
+        }
+        self.levels = dict
+    }
+
+    func level(for layer: SoundscapeLayer) -> Float {
+        levels[layer.rawValue] ?? 0
+    }
+
+    mutating func setLevel(_ value: Float, for layer: SoundscapeLayer) {
+        let clamped = min(max(value, 0), 1)
+        if clamped <= 0.001 {
+            levels.removeValue(forKey: layer.rawValue)
+        } else {
+            levels[layer.rawValue] = clamped
+        }
+    }
+
+    var isSilent: Bool {
+        levels.values.allSatisfy { $0 <= 0.001 }
+    }
+
+    static let deepRain = SoundscapeMix(levels: [.rain: 0.72, .brownNoise: 0.35, .wind: 0.2])
+    static let cozyStudy = SoundscapeMix(levels: [.fireplace: 0.65, .rain: 0.45, .brownNoise: 0.2])
+    static let gammaFocus = SoundscapeMix(levels: [.binauralGamma: 0.45, .pinkNoise: 0.35])
+    static let swissDesk = SoundscapeMix(levels: [.swissTick: 0.55, .brownNoise: 0.22])
+
+    static func load(from defaults: UserDefaults = .standard) -> SoundscapeMix {
+        guard let data = defaults.data(forKey: UserDefaultsKeys.soundscapeMixData),
+              let decoded = try? JSONDecoder().decode(SoundscapeMix.self, from: data) else {
+            return .deepRain
+        }
+        return decoded
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) {
+            defaults.set(data, forKey: UserDefaultsKeys.soundscapeMixData)
+        }
+    }
+}
+
+nonisolated struct HotkeyBinding: Codable, Equatable, Sendable {
+    var keyCode: UInt32
+    var carbonModifiers: UInt32
+
+    var displayString: String {
+        var parts = ""
+        if (carbonModifiers & UInt32(0x1000)) != 0 { parts += "⌃" } // controlKey
+        if (carbonModifiers & UInt32(0x0800)) != 0 { parts += "⌥" } // optionKey
+        if (carbonModifiers & UInt32(0x0200)) != 0 { parts += "⇧" } // shiftKey
+        if (carbonModifiers & UInt32(0x0100)) != 0 { parts += "⌘" } // cmdKey
+        parts += Self.keyName(for: keyCode)
+        return parts
+    }
+
+    static let defaultStartPause = HotkeyBinding(keyCode: 1, carbonModifiers: 0x1900) // Ctrl+Opt+Cmd+S
+    static let defaultReset = HotkeyBinding(keyCode: 15, carbonModifiers: 0x1900)     // Ctrl+Opt+Cmd+R
+    static let defaultSkip = HotkeyBinding(keyCode: 45, carbonModifiers: 0x1900)      // Ctrl+Opt+Cmd+N
+
+    static func load(forKey key: String, default fallback: HotkeyBinding, from defaults: UserDefaults = .standard) -> HotkeyBinding {
+        guard let data = defaults.data(forKey: key),
+              let decoded = try? JSONDecoder().decode(HotkeyBinding.self, from: data) else {
+            return fallback
+        }
+        return decoded
+    }
+
+    func save(forKey key: String, to defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) {
+            defaults.set(data, forKey: key)
+        }
+    }
+
+    static func keyName(for keyCode: UInt32) -> String {
+        let map: [UInt32: String] = [
+            0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X", 8: "C", 9: "V",
+            11: "B", 12: "Q", 13: "W", 14: "E", 15: "R", 16: "Y", 17: "T", 18: "1", 19: "2",
+            20: "3", 21: "4", 22: "6", 23: "5", 24: "=", 25: "9", 26: "7", 27: "-", 28: "8",
+            29: "0", 30: "]", 31: "O", 32: "U", 33: "[", 34: "I", 35: "P", 36: "↩", 37: "L",
+            38: "J", 39: "'", 40: "K", 41: ";", 42: "\\", 43: ",", 44: "/", 45: "N", 46: "M",
+            47: ".", 48: "⇥", 49: "Space", 51: "⌫", 53: "⎋",
+            123: "←", 124: "→", 125: "↓", 126: "↑",
+        ]
+        return map[keyCode] ?? "Key(\(keyCode))"
     }
 }
 

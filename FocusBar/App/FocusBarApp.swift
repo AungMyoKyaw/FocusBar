@@ -12,6 +12,17 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
     private var managedWindows: [String: NSWindow] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || ProcessInfo.processInfo.environment["XCTestBundlePath"] != nil
+        if !isRunningTests, let bundleID = Bundle.main.bundleIdentifier {
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            if let existing = others.first {
+                existing.activate()
+                NSApp.terminate(nil)
+                return
+            }
+        }
         Self.shared = self
         UserDefaults.standard.register(defaults: [
             UserDefaultsKeys.pomodoroDuration: Constants.defaultPomodoroDuration,
@@ -44,6 +55,10 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             UserDefaultsKeys.blockedBundleIDs: "",
             UserDefaultsKeys.showEndTimeInMenuBar: false,
             UserDefaultsKeys.menuBarDisplayMode: MenuBarDisplayMode.timerText.rawValue,
+            UserDefaultsKeys.iCloudSyncEnabled: false,
+            UserDefaultsKeys.mediaAutoPauseEnabled: false,
+            UserDefaultsKeys.calendarMeetingGuardEnabled: true,
+            UserDefaultsKeys.breakBreathingGuideEnabled: true,
         ])
 
         if !UserDefaults.standard.bool(forKey: UserDefaultsKeys.breakOverlayV2Migrated) {
@@ -51,21 +66,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             UserDefaults.standard.set(true, forKey: UserDefaultsKeys.breakOverlayV2Migrated)
         }
 
-        let schema = Schema([
-            Session.self,
-            DailyStats.self,
-            Achievement.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-
-        let container: ModelContainer
-        do {
-            container = try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            LoggingService.logError(.dataError("ModelContainer creation failed: \(error.localizedDescription)"), context: "App initialization")
-            let fallbackConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-            container = try! ModelContainer(for: schema, configurations: [fallbackConfig])
-        }
+        let container = FocusBarModelContainerFactory.makeContainer()
         self.sharedModelContainer = container
 
         let vm = TimerViewModel()

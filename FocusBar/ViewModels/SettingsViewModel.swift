@@ -101,6 +101,47 @@ final class SettingsViewModel {
         didSet { defaults.set(dailyGoal, forKey: UserDefaultsKeys.dailyGoal) }
     }
 
+    // v3.0 Pro Settings
+    var soundscapeMix: SoundscapeMix {
+        didSet { soundscapeMix.save(to: defaults) }
+    }
+    var customFocusChimePath: String {
+        didSet { defaults.set(customFocusChimePath, forKey: UserDefaultsKeys.customFocusChimePath) }
+    }
+    var customBreakChimePath: String {
+        didSet { defaults.set(customBreakChimePath, forKey: UserDefaultsKeys.customBreakChimePath) }
+    }
+    var hotkeyStartPause: HotkeyBinding {
+        didSet { hotkeyStartPause.save(forKey: UserDefaultsKeys.hotkeyStartPause, to: defaults) }
+    }
+    var hotkeyReset: HotkeyBinding {
+        didSet { hotkeyReset.save(forKey: UserDefaultsKeys.hotkeyReset, to: defaults) }
+    }
+    var hotkeySkip: HotkeyBinding {
+        didSet { hotkeySkip.save(forKey: UserDefaultsKeys.hotkeySkip, to: defaults) }
+    }
+    var shortcutOnFocusStart: String {
+        didSet { defaults.set(shortcutOnFocusStart, forKey: UserDefaultsKeys.shortcutOnFocusStart) }
+    }
+    var shortcutOnBreakStart: String {
+        didSet { defaults.set(shortcutOnBreakStart, forKey: UserDefaultsKeys.shortcutOnBreakStart) }
+    }
+    var shortcutOnSessionComplete: String {
+        didSet { defaults.set(shortcutOnSessionComplete, forKey: UserDefaultsKeys.shortcutOnSessionComplete) }
+    }
+    var mediaAutoPauseEnabled: Bool {
+        didSet { defaults.set(mediaAutoPauseEnabled, forKey: UserDefaultsKeys.mediaAutoPauseEnabled) }
+    }
+    var calendarMeetingGuardEnabled: Bool {
+        didSet { defaults.set(calendarMeetingGuardEnabled, forKey: UserDefaultsKeys.calendarMeetingGuardEnabled) }
+    }
+    var breakBreathingGuideEnabled: Bool {
+        didSet { defaults.set(breakBreathingGuideEnabled, forKey: UserDefaultsKeys.breakBreathingGuideEnabled) }
+    }
+    var iCloudSyncEnabled: Bool {
+        didSet { defaults.set(iCloudSyncEnabled, forKey: UserDefaultsKeys.iCloudSyncEnabled) }
+    }
+
     var customPresets: [TimerPreset]
     var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     var launchAtLoginError: String?
@@ -147,7 +188,26 @@ final class SettingsViewModel {
         self.distractionGuardMode = defaults.string(forKey: UserDefaultsKeys.distractionGuardMode) ?? DistractionGuardMode.shield.rawValue
         self.blockedBundleIDs = defaults.string(forKey: UserDefaultsKeys.blockedBundleIDs) ?? ""
         self.dailyGoal = Self.intValue(defaults, key: UserDefaultsKeys.dailyGoal, default: Constants.defaultDailyGoal)
+        self.soundscapeMix = SoundscapeMix.load(from: defaults)
+        self.customFocusChimePath = defaults.string(forKey: UserDefaultsKeys.customFocusChimePath) ?? ""
+        self.customBreakChimePath = defaults.string(forKey: UserDefaultsKeys.customBreakChimePath) ?? ""
+        self.hotkeyStartPause = HotkeyBinding.load(forKey: UserDefaultsKeys.hotkeyStartPause, default: .defaultStartPause, from: defaults)
+        self.hotkeyReset = HotkeyBinding.load(forKey: UserDefaultsKeys.hotkeyReset, default: .defaultReset, from: defaults)
+        self.hotkeySkip = HotkeyBinding.load(forKey: UserDefaultsKeys.hotkeySkip, default: .defaultSkip, from: defaults)
+        self.shortcutOnFocusStart = defaults.string(forKey: UserDefaultsKeys.shortcutOnFocusStart) ?? ""
+        self.shortcutOnBreakStart = defaults.string(forKey: UserDefaultsKeys.shortcutOnBreakStart) ?? ""
+        self.shortcutOnSessionComplete = defaults.string(forKey: UserDefaultsKeys.shortcutOnSessionComplete) ?? ""
+        self.mediaAutoPauseEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.mediaAutoPauseEnabled, default: false)
+        self.calendarMeetingGuardEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.calendarMeetingGuardEnabled, default: true)
+        self.breakBreathingGuideEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.breakBreathingGuideEnabled, default: true)
+        self.iCloudSyncEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.iCloudSyncEnabled, default: false)
         self.customPresets = TimerPreset.loadCustomPresets(from: defaults)
+    }
+
+    func resetHotkeysToDefaults() {
+        hotkeyStartPause = .defaultStartPause
+        hotkeyReset = .defaultReset
+        hotkeySkip = .defaultSkip
     }
 
     func reloadFromDefaults() {
