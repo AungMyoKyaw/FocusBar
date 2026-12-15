@@ -26,7 +26,7 @@ struct AchievementsView: View {
 
     private var unlockProgress: Double {
         guard !Constants.achievements.isEmpty else { return 0 }
-        return Double(unlockedAchievements.count) / Double(Constants.achievements.count)
+        return min(1.0, Double(unlockedIds.count) / Double(Constants.achievements.count))
     }
 
     private var totalBonusXPEarned: Int {
@@ -100,7 +100,7 @@ struct AchievementsView: View {
     private var progressSummaryCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("\(unlockedAchievements.count) of \(Constants.achievements.count) unlocked")
+                Text("\(unlockedIds.count) of \(Constants.achievements.count) unlocked")
                     .font(.headline)
                     .monospacedDigit()
 
@@ -137,7 +137,7 @@ struct AchievementsView: View {
         .padding(16)
         .focusCardSurface()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(unlockedAchievements.count) of \(Constants.achievements.count) achievements unlocked, \(totalBonusXPEarned) bonus XP earned")
+        .accessibilityLabel("\(unlockedIds.count) of \(Constants.achievements.count) achievements unlocked, \(totalBonusXPEarned) bonus XP earned")
     }
 
     private func achievementSection(for category: String) -> some View {

@@ -59,7 +59,8 @@ final class GlobalHotkeyService {
                 )
                 guard err == noErr else { return err }
                 let id = hotKeyID.id
-                DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard service.isRegistered else { return }
                     service.handleHotKey(id: id)
                 }
                 return noErr

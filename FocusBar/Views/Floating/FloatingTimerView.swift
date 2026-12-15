@@ -346,6 +346,8 @@ struct FloatingTimerView: View {
         }
         .buttonStyle(.plain)
         .help("Click to Start/Pause · Drag anywhere · Right-click for size")
+        .accessibilityLabel(timerViewModel.timerState == .running ? "Pause timer" : "Start or resume timer")
+        .accessibilityHint("Controls the floating focus timer")
     }
 
     // MARK: - Compact (Pill: 224x54)
@@ -389,6 +391,7 @@ struct FloatingTimerView: View {
             }
             .buttonStyle(.plain)
             .help("Cycle widget size")
+            .accessibilityLabel("Cycle floating widget size")
 
             Button(action: handlePrimaryAction) {
                 Image(systemName: playPauseIcon)
@@ -398,6 +401,7 @@ struct FloatingTimerView: View {
                     .background(accent, in: Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(timerViewModel.timerState == .running ? "Pause timer" : "Start or resume timer")
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -408,6 +412,7 @@ struct FloatingTimerView: View {
             }
             .buttonStyle(.plain)
             .help("Hide floating timer")
+            .accessibilityLabel("Hide floating timer")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

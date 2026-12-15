@@ -10,9 +10,13 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
     private var timerViewModel: TimerViewModel!
     private var statusBarController: StatusBarController?
     private var managedWindows: [String: NSWindow] = [:]
+    private var activeDefaults: UserDefaults = .standard
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let args = ProcessInfo.processInfo.arguments
+        let isUITesting = args.contains("--uitesting")
+        let isRunningTests = isUITesting
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             || ProcessInfo.processInfo.environment["XCTestBundlePath"] != nil
         if !isRunningTests, let bundleID = Bundle.main.bundleIdentifier {
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
@@ -24,7 +28,20 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         Self.shared = self
-        UserDefaults.standard.register(defaults: [
+
+        let defaults: UserDefaults
+        if isUITesting {
+            let suiteName = "aungmyokyaw.com.FocusBar.UITests"
+            if args.contains("--reset-state") {
+                UserDefaults.standard.removePersistentDomain(forName: suiteName)
+            }
+            defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        } else {
+            defaults = .standard
+        }
+        self.activeDefaults = defaults
+
+        defaults.register(defaults: [
             UserDefaultsKeys.pomodoroDuration: Constants.defaultPomodoroDuration,
             UserDefaultsKeys.shortBreakDuration: Constants.defaultShortBreakDuration,
             UserDefaultsKeys.longBreakDuration: Constants.defaultLongBreakDuration,
@@ -61,29 +78,44 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             UserDefaultsKeys.breakBreathingGuideEnabled: true,
         ])
 
-        if !UserDefaults.standard.bool(forKey: UserDefaultsKeys.breakOverlayV2Migrated) {
-            UserDefaults.standard.set(true, forKey: UserDefaultsKeys.breakOverlayEnabled)
-            UserDefaults.standard.set(true, forKey: UserDefaultsKeys.breakOverlayV2Migrated)
+        if !defaults.bool(forKey: UserDefaultsKeys.breakOverlayV2Migrated) {
+            defaults.set(true, forKey: UserDefaultsKeys.breakOverlayEnabled)
+            defaults.set(true, forKey: UserDefaultsKeys.breakOverlayV2Migrated)
+        }
+        if isUITesting && args.contains("--skip-onboarding") {
+            defaults.set(true, forKey: UserDefaultsKeys.hasCompletedOnboarding)
         }
 
-        let container = FocusBarModelContainerFactory.makeContainer()
+        let container = FocusBarModelContainerFactory.makeContainer(defaults: defaults, inMemoryOnly: isUITesting)
         self.sharedModelContainer = container
 
-        let vm = TimerViewModel()
+        let vm = TimerViewModel(
+            timerService: TimerService(defaults: defaults),
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
         vm.modelContext = container.mainContext
-        vm.onLaunch()
+        vm.onLaunch(registerHotkeys: !isUITesting)
         FocusBarCommandBridge.shared.timerViewModel = vm
         self.timerViewModel = vm
 
         self.statusBarController = StatusBarController(
             timerViewModel: vm,
             modelContainer: container,
+            defaults: defaults,
             onOpenWindow: { [weak self] id in
                 self?.openWindow(id: id)
             }
         )
 
-        if !UserDefaults.standard.bool(forKey: UserDefaultsKeys.hasCompletedOnboarding) {
+        if let openArg = args.first(where: { $0.hasPrefix("--open-window=") }) {
+            let target = String(openArg.dropFirst("--open-window=".count))
+            DispatchQueue.main.async { [weak self] in
+                self?.openWindow(id: target)
+            }
+        } else if !defaults.bool(forKey: UserDefaultsKeys.hasCompletedOnboarding) {
             openWindow(id: "onboarding")
         }
     }
@@ -107,7 +139,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
         switch id {
         case "onboarding":
             let controller = NSHostingController(
-                rootView: OnboardingContainerView(onDismiss: { [weak self] in
+                rootView: OnboardingContainerView(defaults: activeDefaults, onDismiss: { [weak self] in
                     self?.managedWindows["onboarding"]?.close()
                 })
             )
@@ -118,7 +150,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
 
         case "settings":
             let controller = NSHostingController(
-                rootView: SettingsView(timerViewModel: timerViewModel)
+                rootView: SettingsView(timerViewModel: timerViewModel, defaults: activeDefaults)
                     .modelContainer(sharedModelContainer)
             )
             window = NSWindow(contentViewController: controller)
@@ -128,7 +160,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
 
         case "stats":
             let controller = NSHostingController(
-                rootView: StatsView()
+                rootView: StatsView(defaults: activeDefaults)
                     .modelContainer(sharedModelContainer)
             )
             window = NSWindow(contentViewController: controller)
@@ -145,6 +177,17 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             window.title = "Achievements"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.setContentSize(NSSize(width: 660, height: 580))
+
+        case "popover":
+            let controller = NSHostingController(
+                rootView: MenuBarView(timerViewModel: timerViewModel, onOpenWindow: { [weak self] id in
+                    self?.openWindow(id: id)
+                })
+                .modelContainer(sharedModelContainer)
+            )
+            window = NSWindow(contentViewController: controller)
+            window.title = "FocusBar"
+            window.styleMask = [.titled, .closable]
 
         default:
             return

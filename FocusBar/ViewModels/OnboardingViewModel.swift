@@ -20,6 +20,11 @@ final class OnboardingViewModel {
     var currentStep: OnboardingStep = .welcome
     var notificationStatus: PermissionStatus = .unknown
     var reminderStatus: PermissionStatus = .unknown
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     var isComplete: Bool {
         currentStep == .ready
@@ -81,7 +86,7 @@ final class OnboardingViewModel {
     }
 
     func completeOnboarding() {
-        UserDefaults.standard.set(true, forKey: UserDefaultsKeys.hasCompletedOnboarding)
+        defaults.set(true, forKey: UserDefaultsKeys.hasCompletedOnboarding)
         LoggingService.logInfo("Onboarding completed", category: .ui)
     }
 }

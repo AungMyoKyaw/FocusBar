@@ -10,8 +10,26 @@ nonisolated enum TimerState: Equatable, Sendable {
 nonisolated struct SessionCompletionContext: Equatable, Sendable {
     let sessionType: SessionType
     let durationSeconds: Int
+    let baseDurationSeconds: Int
+    let overtimeSeconds: Int
     let wasAutoStarted: Bool
     let completedAfterWake: Bool
+
+    init(
+        sessionType: SessionType,
+        durationSeconds: Int,
+        baseDurationSeconds: Int? = nil,
+        overtimeSeconds: Int = 0,
+        wasAutoStarted: Bool,
+        completedAfterWake: Bool
+    ) {
+        self.sessionType = sessionType
+        self.durationSeconds = durationSeconds
+        self.baseDurationSeconds = baseDurationSeconds ?? durationSeconds
+        self.overtimeSeconds = overtimeSeconds
+        self.wasAutoStarted = wasAutoStarted
+        self.completedAfterWake = completedAfterWake
+    }
 }
 
 @Observable
@@ -172,12 +190,22 @@ final class TimerService {
     func extendActiveSession(by deltaMinutes: Int) {
         guard state != .idle, !isOvertime else { return }
         let deltaSeconds = deltaMinutes * 60
-        let newTotal = min(max(totalDurationSeconds + deltaSeconds, 60), 10_800)
+        let minAllowedTotal: Int
+        if state == .running, let startDate = sessionStartDate {
+            let elapsed = max(0, Int(clock().timeIntervalSince(startDate)))
+            minAllowedTotal = max(60, elapsed + 60)
+        } else {
+            minAllowedTotal = 60
+        }
+        let newTotal = min(max(totalDurationSeconds + deltaSeconds, minAllowedTotal), 10_800)
         let appliedDelta = newTotal - totalDurationSeconds
         guard appliedDelta != 0 else { return }
 
         totalDurationSeconds = newTotal
-        if state == .running {
+        if state == .running, let startDate = sessionStartDate {
+            let elapsed = max(0, Int(clock().timeIntervalSince(startDate)))
+            remainingSeconds = max(1, totalDurationSeconds - elapsed)
+        } else if state == .running {
             remainingSeconds = max(1, remainingSeconds + appliedDelta)
         } else if state == .paused {
             pausedRemainingSeconds = max(1, pausedRemainingSeconds + appliedDelta)
@@ -209,7 +237,9 @@ final class TimerService {
 
     func completeOvertimeSession() {
         guard isOvertime else { return }
-        let completedDuration = totalDurationSeconds + overtimeSeconds
+        let baseDuration = totalDurationSeconds
+        let overtime = overtimeSeconds
+        let completedDuration = baseDuration + overtime
         let completedType = currentSessionType
         let wasAuto = wasAutoStarted
         LoggingService.logInfo("Overtime session completed: \(completedType) (\(completedDuration)s)", category: .timer)
@@ -226,6 +256,8 @@ final class TimerService {
             SessionCompletionContext(
                 sessionType: completedType,
                 durationSeconds: completedDuration,
+                baseDurationSeconds: baseDuration,
+                overtimeSeconds: overtime,
                 wasAutoStarted: wasAuto,
                 completedAfterWake: false
             )
@@ -253,11 +285,13 @@ final class TimerService {
 
     private func startTimer() {
         stopTimer()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        let newTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.tick()
             }
         }
+        RunLoop.main.add(newTimer, forMode: .common)
+        timer = newTimer
     }
 
     private func stopTimer() {
@@ -307,6 +341,8 @@ final class TimerService {
             SessionCompletionContext(
                 sessionType: completedType,
                 durationSeconds: completedDuration,
+                baseDurationSeconds: completedDuration,
+                overtimeSeconds: 0,
                 wasAutoStarted: wasAuto,
                 completedAfterWake: afterWake
             )

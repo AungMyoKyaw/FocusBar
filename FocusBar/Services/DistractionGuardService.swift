@@ -129,6 +129,9 @@ final class DistractionGuardService {
     private func handleActivatedApp(_ app: NSRunningApplication) {
         guard let rawBundleID = app.bundleIdentifier else { return }
         let bundleID = rawBundleID.lowercased()
+        if let selfID = Bundle.main.bundleIdentifier?.lowercased(), bundleID == selfID {
+            return
+        }
         guard blockedBundleIDs.contains(bundleID) else { return }
 
         let now = Date()

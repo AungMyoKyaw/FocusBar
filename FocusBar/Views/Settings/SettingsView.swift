@@ -6,14 +6,20 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     var timerViewModel: TimerViewModel?
-    @State private var viewModel = SettingsViewModel()
+    @State private var viewModel: SettingsViewModel
     @State private var newPresetName: String = ""
     @State private var dataError: AppError?
     @State private var dataStatusMessage: String?
     @State private var confirmingReset = false
     @State private var showingAppPicker = false
-    private let exportService = ExportService()
+    private let exportService: ExportService
     private let fallbackSoundService = SoundService()
+
+    init(timerViewModel: TimerViewModel? = nil, defaults: UserDefaults = .standard) {
+        self.timerViewModel = timerViewModel
+        _viewModel = State(initialValue: SettingsViewModel(defaults: defaults))
+        self.exportService = ExportService(defaults: defaults)
+    }
 
     private var activeSoundService: SoundService {
         timerViewModel?.soundService ?? fallbackSoundService
@@ -39,6 +45,11 @@ struct SettingsView: View {
         .frame(minWidth: 560, minHeight: 600)
         .onAppear {
             viewModel.reloadFromDefaults()
+        }
+        .onChange(of: timerViewModel?.ambientSoundMode) { _, newMode in
+            if let newMode, viewModel.ambientSoundMode != newMode.rawValue {
+                viewModel.ambientSoundMode = newMode.rawValue
+            }
         }
         .sheet(isPresented: $showingAppPicker) {
             DistractionAppPickerSheet(blockedBundleIDs: $viewModel.blockedBundleIDs)
@@ -162,7 +173,11 @@ struct SettingsView: View {
                     }
                     Button("Preview") {
                         let sound = ChimeSound(rawValue: viewModel.focusEndSound) ?? .glass
-                        activeSoundService.playChime(sound, volume: Float(viewModel.soundVolume))
+                        activeSoundService.playChime(
+                            sound,
+                            volume: Float(viewModel.soundVolume),
+                            customFilePath: viewModel.customFocusChimePath
+                        )
                     }
                     .controlSize(.small)
                 }
@@ -175,7 +190,11 @@ struct SettingsView: View {
                     }
                     Button("Preview") {
                         let sound = ChimeSound(rawValue: viewModel.breakEndSound) ?? .ping
-                        activeSoundService.playChime(sound, volume: Float(viewModel.soundVolume))
+                        activeSoundService.playChime(
+                            sound,
+                            volume: Float(viewModel.soundVolume),
+                            customFilePath: viewModel.customBreakChimePath
+                        )
                     }
                     .controlSize(.small)
                 }

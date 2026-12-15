@@ -5,8 +5,8 @@ import os
 
 @MainActor
 final class SoundService {
-    private var audioEngine: AVAudioEngine?
-    private var sourceNode: AVAudioSourceNode?
+    nonisolated(unsafe) private var audioEngine: AVAudioEngine?
+    nonisolated(unsafe) private var sourceNode: AVAudioSourceNode?
     private var customChimePlayer: AVAudioPlayer?
     private var currentMode: AmbientSoundMode = .off
     private var currentVolume: Float = 0.35
@@ -113,6 +113,9 @@ final class SoundService {
     }
 
     func stopAmbient() {
+        if currentMode == .off && audioEngine == nil && configChangeObserver == nil {
+            return
+        }
         currentMode = .off
         controlLock.withLock { state in
             state.mode = .off
@@ -312,6 +315,10 @@ final class SoundService {
     deinit {
         if let configChangeObserver {
             NotificationCenter.default.removeObserver(configChangeObserver)
+        }
+        audioEngine?.stop()
+        if let sourceNode {
+            audioEngine?.detach(sourceNode)
         }
     }
 }

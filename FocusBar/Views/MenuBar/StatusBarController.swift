@@ -122,6 +122,18 @@ final class StatusBarController: NSObject {
         }
     }
 
+    func openPopover(keepOpen: Bool = false) {
+        guard let button = statusItem.button else { return }
+        if keepOpen {
+            popover.behavior = .applicationDefined
+        }
+        if !popover.isShown {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
     @objc private func handleStatusItemClick(_ sender: AnyObject?) {
         guard let event = NSApp.currentEvent else {
             togglePopover(sender)

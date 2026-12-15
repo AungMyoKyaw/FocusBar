@@ -58,6 +58,7 @@ final class StreakService {
         }
 
         if useStreakFreeze() {
+            lastStreakDate = yesterday
             LoggingService.logInfo("Streak freeze auto-applied, streak preserved at \(currentStreak)", category: .gamification)
             return
         }
@@ -91,16 +92,20 @@ final class StreakService {
         }
     }
 
-    private func todayString() -> String {
+    private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: Date())
+        return formatter
+    }()
+
+    private func todayString() -> String {
+        Self.dayFormatter.string(from: Date())
     }
 
     private func yesterdayString() -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
-        return formatter.string(from: yesterday)
+        return Self.dayFormatter.string(from: yesterday)
     }
 }

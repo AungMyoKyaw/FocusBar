@@ -10,6 +10,11 @@ struct ImportSummary: Equatable {
 }
 
 final class ExportService {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     func encodeExportData(
         sessions: [Session],
@@ -260,7 +265,9 @@ final class ExportService {
                 taskTitle: item.taskTitle,
                 tag: item.tag,
                 notes: item.notes,
-                overtimeSeconds: item.overtimeSeconds ?? 0
+                overtimeSeconds: item.overtimeSeconds ?? 0,
+                projectId: item.projectId.flatMap(UUID.init(uuidString:)),
+                projectName: item.projectName
             )
             session.id = parsedID
             session.endTime = item.endTime.flatMap { iso.date(from: $0) }
@@ -305,7 +312,7 @@ final class ExportService {
         ]
         for key in intKeys {
             if let str = exportData.preferences[key], let val = Int(str) {
-                UserDefaults.standard.set(val, forKey: key)
+                defaults.set(val, forKey: key)
             }
         }
 
@@ -320,6 +327,7 @@ final class ExportService {
         try modelContext.delete(model: Session.self)
         try modelContext.delete(model: Achievement.self)
         try modelContext.delete(model: DailyStats.self)
+        try modelContext.delete(model: Project.self)
         try modelContext.save()
 
         let resetKeys = [
@@ -330,9 +338,12 @@ final class ExportService {
             UserDefaultsKeys.streakFreezesRemaining,
             UserDefaultsKeys.lastFreezeResetWeek,
             UserDefaultsKeys.hasUsedStreakFreeze,
+            UserDefaultsKeys.selectedProjectId,
+            UserDefaultsKeys.quickTaskTitle,
+            UserDefaultsKeys.quickTaskTag,
         ]
         for key in resetKeys {
-            UserDefaults.standard.removeObject(forKey: key)
+            defaults.removeObject(forKey: key)
         }
     }
 
@@ -349,7 +360,7 @@ final class ExportService {
         ]
         var prefs = [String: String]()
         for key in keys {
-            if let val = UserDefaults.standard.object(forKey: key) {
+            if let val = defaults.object(forKey: key) {
                 prefs[key] = "\(val)"
             }
         }
@@ -378,6 +389,8 @@ struct SessionExport: Codable {
     let tag: String?
     let notes: String?
     let overtimeSeconds: Int?
+    let projectId: String?
+    let projectName: String?
 
     init(session: Session) {
         let fmt = ISO8601DateFormatter()
@@ -393,6 +406,8 @@ struct SessionExport: Codable {
         self.tag = session.tag
         self.notes = session.notes
         self.overtimeSeconds = session.overtimeSeconds
+        self.projectId = session.projectId?.uuidString
+        self.projectName = session.projectName
     }
 }
 

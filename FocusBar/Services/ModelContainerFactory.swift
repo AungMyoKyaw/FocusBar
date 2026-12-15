@@ -14,7 +14,16 @@ enum FocusBarModelContainerFactory {
         ])
     }
 
-    static func makeContainer(defaults: UserDefaults = .standard) -> ModelContainer {
+    static func makeContainer(defaults: UserDefaults = .standard, inMemoryOnly: Bool = false) -> ModelContainer {
+        if inMemoryOnly {
+            let memConfig = ModelConfiguration(
+                schema: schema,
+                isStoredInMemoryOnly: true,
+                cloudKitDatabase: .none
+            )
+            return try! ModelContainer(for: schema, configurations: [memConfig])
+        }
+
         let iCloudEnabled = defaults.bool(forKey: UserDefaultsKeys.iCloudSyncEnabled)
         let cloudKitDB: ModelConfiguration.CloudKitDatabase = iCloudEnabled
             ? .private(cloudKitContainerIdentifier)

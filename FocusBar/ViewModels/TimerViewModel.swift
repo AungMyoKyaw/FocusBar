@@ -17,7 +17,7 @@ final class TimerViewModel {
     let shortcutAutomationService: ShortcutAutomationService
     let mediaControlService: MediaControlService
     let widgetSnapshotService: WidgetSnapshotService
-    let floatingPanelController = FloatingTimerPanelController()
+    let floatingPanelController: FloatingTimerPanelController
     let breakOverlayController: BreakOverlayController
     private let defaults: UserDefaults
 
@@ -146,6 +146,7 @@ final class TimerViewModel {
     var currentError: AppError?
     var displayError: AppError? { currentError ?? remindersViewModel.currentError }
     private var dailyPomodoroCount: Int = 0
+    private var dailyPomodoroDay: Date = Calendar.current.startOfDay(for: Date())
 
     init(
         timerService: TimerService = TimerService(),
@@ -175,6 +176,7 @@ final class TimerViewModel {
         self.shortcutAutomationService = ShortcutAutomationService(defaults: defaults)
         self.mediaControlService = MediaControlService()
         self.widgetSnapshotService = WidgetSnapshotService()
+        self.floatingPanelController = FloatingTimerPanelController(defaults: defaults)
         self.breakOverlayController = breakOverlayController ?? BreakOverlayController(defaults: defaults)
         self.quickTaskTitle = defaults.string(forKey: UserDefaultsKeys.quickTaskTitle) ?? ""
         self.quickTaskTag = defaults.string(forKey: UserDefaultsKeys.quickTaskTag) ?? ""
@@ -194,7 +196,11 @@ final class TimerViewModel {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.defaultsRevision &+= 1
-                self.syncActiveMonitors()
+                if (self.timerState == .running && self.currentSessionType == .pomodoro)
+                    || self.soundService.isAmbientRunning
+                    || self.distractionGuardService.isMonitoring {
+                    self.syncActiveMonitors()
+                }
             }
         }
     }
@@ -369,10 +375,13 @@ final class TimerViewModel {
         hotkeyService.setEnabled(enabled)
     }
 
-    func onLaunch() {
+    func onLaunch(registerHotkeys: Bool = true) {
         gamificationViewModel.checkStreakOnLaunch()
         loadDailyPomodoroCount()
-        refreshHotkeysFromDefaults()
+        loadSelectedProjectName()
+        if registerHotkeys {
+            refreshHotkeysFromDefaults()
+        }
         refreshUpcomingMeeting()
         publishWidgetSnapshot()
     }
@@ -462,6 +471,7 @@ final class TimerViewModel {
             let endDate = Date()
             let startDate = endDate.addingTimeInterval(-Double(duration))
 
+            self.refreshDailyPomodoroCountIfNeeded()
             if sessionType == .pomodoro {
                 self.dailyPomodoroCount += 1
                 if let linkedReminder {
@@ -486,7 +496,7 @@ final class TimerViewModel {
                 }
             }
 
-            self.recordSession(type: sessionType, duration: duration, completed: true)
+            self.recordSession(type: sessionType, duration: duration, overtimeSeconds: context.overtimeSeconds, completed: true)
 
             if let ctx = self.modelContext {
                 self.gamificationViewModel.processSessionComplete(
@@ -625,7 +635,7 @@ final class TimerViewModel {
         }
     }
 
-    private func recordSession(type: SessionType, duration: Int, completed: Bool) {
+    private func recordSession(type: SessionType, duration: Int, overtimeSeconds: Int = 0, completed: Bool) {
         guard let modelContext else { return }
         let xp = completed ? gamificationViewModel.gamificationService.calculateXP(
             sessionType: type,
@@ -636,8 +646,7 @@ final class TimerViewModel {
 
         let trimmedTask = quickTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedTag = quickTaskTag.trimmingCharacters(in: .whitespacesAndNewlines)
-        let baseSeconds = timerService.totalDurationSeconds > 0 ? timerService.totalDurationSeconds : duration
-        let overtime = max(0, duration - baseSeconds)
+        let overtime = max(0, overtimeSeconds)
 
         let session = Session(
             startTime: Date().addingTimeInterval(-Double(duration)),
@@ -665,9 +674,37 @@ final class TimerViewModel {
         }
     }
 
-    private func loadDailyPomodoroCount() {
-        guard let modelContext else { return }
+    private func refreshDailyPomodoroCountIfNeeded() {
         let today = Calendar.current.startOfDay(for: Date())
+        if !Calendar.current.isDate(today, inSameDayAs: dailyPomodoroDay) {
+            dailyPomodoroDay = today
+            loadDailyPomodoroCount()
+        }
+    }
+
+    private func loadSelectedProjectName() {
+        guard let modelContext, let pid = selectedProjectId else {
+            selectedProjectName = nil
+            return
+        }
+        let descriptor = FetchDescriptor<Project>(
+            predicate: #Predicate { $0.id == pid }
+        )
+        if let match = try? modelContext.fetch(descriptor).first {
+            selectedProjectName = match.name
+        } else {
+            selectedProjectId = nil
+            selectedProjectName = nil
+        }
+    }
+
+    private func loadDailyPomodoroCount() {
+        let today = Calendar.current.startOfDay(for: Date())
+        dailyPomodoroDay = today
+        guard let modelContext else {
+            dailyPomodoroCount = 0
+            return
+        }
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
         let pomodoroType = SessionType.pomodoro.rawValue
 

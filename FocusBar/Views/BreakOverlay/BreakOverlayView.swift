@@ -21,6 +21,7 @@ final class BreakOverlayState {
     var autoStartNextOnComplete: Bool = false
     var earnedXP: Int = 0
     var physicalCue: String = "Look 20ft away · Stand up · Breathe"
+    var isBreathingGuideEnabled: Bool = true
     var isPreview: Bool = false
     var previewRemainingSeconds: Int = 300
     var previewTotalSeconds: Int = 300
@@ -42,9 +43,9 @@ final class BreakOverlayState {
 final class BreakOverlayController {
     private var warningPanel: NSPanel?
     private var overlayWindows: [NSWindow] = []
-    private var countdownTimer: Timer?
-    private var snoozeTimer: Timer?
-    private var keyMonitor: Any?
+    @ObservationIgnored nonisolated(unsafe) private var countdownTimer: Timer?
+    @ObservationIgnored nonisolated(unsafe) private var snoozeTimer: Timer?
+    @ObservationIgnored nonisolated(unsafe) private var keyMonitor: Any?
     nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
     private weak var activeViewModel: TimerViewModel?
 
@@ -84,6 +85,11 @@ final class BreakOverlayController {
     }
 
     deinit {
+        countdownTimer?.invalidate()
+        snoozeTimer?.invalidate()
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+        }
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
         }
@@ -160,6 +166,7 @@ final class BreakOverlayController {
         let total = max(1, shortMinutes > 0 ? shortMinutes : Constants.defaultShortBreakDuration) * 60
 
         isOverlayActive = true
+        state.isBreathingGuideEnabled = defaults.object(forKey: UserDefaultsKeys.breakBreathingGuideEnabled) as? Bool ?? true
         state.isPreview = true
         state.previewTotalSeconds = total
         state.previewRemainingSeconds = total
@@ -194,6 +201,7 @@ final class BreakOverlayController {
         }
 
         isOverlayActive = true
+        state.isBreathingGuideEnabled = defaults.object(forKey: UserDefaultsKeys.breakBreathingGuideEnabled) as? Bool ?? true
         state.isPreview = false
         state.autoStartNextOnComplete = false
         state.phase = .active
@@ -309,6 +317,8 @@ final class BreakOverlayController {
         isOverlayActive = false
 
         viewModel.timerService.reset()
+        viewModel.syncActiveMonitors()
+        viewModel.publishWidgetSnapshot()
 
         snoozeTimer?.invalidate()
         snoozeTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self, weak viewModel] _ in
@@ -744,7 +754,7 @@ struct BreakOverlayView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 400)
 
-            if UserDefaults.standard.object(forKey: UserDefaultsKeys.breakBreathingGuideEnabled) as? Bool ?? true {
+            if overlayState.isBreathingGuideEnabled {
                 BreakBreathingCueView(accent: accent)
             }
 

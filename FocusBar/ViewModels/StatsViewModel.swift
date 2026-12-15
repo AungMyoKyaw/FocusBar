@@ -8,6 +8,11 @@ final class StatsViewModel {
     var allSessionsForHeatmap: [Session] = []
     var dailyStats: [DailyStats] = []
     var currentError: AppError?
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     enum TimeRange: String, CaseIterable {
         case daily = "Today"
@@ -129,12 +134,16 @@ final class StatsViewModel {
     }
 
     var bestDayPomodoros: Int {
-        dailyStats.map(\.pomodorosCompleted).max() ?? 0
+        let fromStats = dailyStats.map(\.pomodorosCompleted).max() ?? 0
+        let cal = Calendar.current
+        let grouped = Dictionary(grouping: completedPomodoros) { cal.startOfDay(for: $0.startTime) }
+        let fromSessions = grouped.values.map(\.count).max() ?? 0
+        return max(fromStats, fromSessions)
     }
 
     var focusScore: Int {
         guard !completedPomodoros.isEmpty else { return 0 }
-        let dailyGoal = max(1, UserDefaults.standard.integer(forKey: UserDefaultsKeys.dailyGoal))
+        let dailyGoal = max(1, defaults.integer(forKey: UserDefaultsKeys.dailyGoal))
         let daysSpan: Double = switch timeRange {
         case .daily: 1
         case .weekly: 7

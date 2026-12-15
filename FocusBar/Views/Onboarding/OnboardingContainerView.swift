@@ -1,9 +1,14 @@
 import SwiftUI
 
 struct OnboardingContainerView: View {
-    @State private var viewModel = OnboardingViewModel()
+    @State private var viewModel: OnboardingViewModel
     @Environment(\.dismiss) private var dismiss
     var onDismiss: (() -> Void)?
+
+    init(defaults: UserDefaults = .standard, onDismiss: (() -> Void)? = nil) {
+        _viewModel = State(initialValue: OnboardingViewModel(defaults: defaults))
+        self.onDismiss = onDismiss
+    }
 
     var body: some View {
         VStack(spacing: 0) {

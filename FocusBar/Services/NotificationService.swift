@@ -4,12 +4,19 @@ import UserNotifications
 @Observable
 final class NotificationService {
     var isAuthorized: Bool = false
+    private let defaults: UserDefaults
 
-    init() {
+    private var canUseNotificationCenter: Bool {
+        Bundle.main.bundleURL.pathExtension == "app"
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         checkAuthorization()
     }
 
     func checkAuthorization() {
+        guard canUseNotificationCenter else { return }
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             let authorized = settings.authorizationStatus == .authorized
             DispatchQueue.main.async {
@@ -19,6 +26,7 @@ final class NotificationService {
     }
 
     func requestPermission() async -> Bool {
+        guard canUseNotificationCenter else { return false }
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
             await MainActor.run { isAuthorized = granted }
@@ -31,11 +39,12 @@ final class NotificationService {
     }
 
     private var bannersAllowed: Bool {
-        UserDefaults.standard.bool(forKey: UserDefaultsKeys.bannerEnabled)
+        guard canUseNotificationCenter else { return false }
+        return defaults.bool(forKey: UserDefaultsKeys.bannerEnabled)
     }
 
     private var soundsAllowed: Bool {
-        UserDefaults.standard.bool(forKey: UserDefaultsKeys.soundEnabled)
+        defaults.bool(forKey: UserDefaultsKeys.soundEnabled)
     }
 
     func sendSessionComplete(sessionType: SessionType, nextSessionType: SessionType, includeSystemSound: Bool = false) {

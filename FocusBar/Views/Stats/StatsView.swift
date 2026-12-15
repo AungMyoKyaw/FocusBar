@@ -3,8 +3,12 @@ import SwiftData
 
 struct StatsView: View {
     @Environment(\.modelContext) private var modelContext
-    @State private var viewModel = StatsViewModel()
+    @State private var viewModel: StatsViewModel
     @State private var showingManualEntry = false
+
+    init(defaults: UserDefaults = .standard) {
+        _viewModel = State(initialValue: StatsViewModel(defaults: defaults))
+    }
 
     private var peakHourSummary: String? {
         guard let peak = viewModel.focusByHour.max(by: { $0.count < $1.count }), peak.count > 0 else {

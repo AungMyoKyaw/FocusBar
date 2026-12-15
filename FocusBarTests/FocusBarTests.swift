@@ -198,6 +198,7 @@ struct StreakServiceTests {
         #expect(service.hasUsedStreakFreeze == true)
 
         // Next missed day with 0 freezes resets streak
+        service.lastStreakDate = dateString(daysAgo: 2)
         service.checkAndUpdateStreak()
         #expect(service.currentStreak == 0)
     }
