@@ -42,11 +42,13 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Configure Signing & Build Universal Release
+        id: build_release
         env:
           APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD || 'temporary-ci-password' }}
         run: |
+          HAS_DEV_ID="false"
           if [ -n "$APPLE_CERTIFICATE_BASE64" ]; then
             echo "Importing Apple Developer Certificate into temporary keychain..."
             KEYCHAIN_PATH=$RUNNER_TEMP/build.keychain
@@ -60,6 +62,18 @@ jobs:
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
             security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
 
+            if security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -q "Developer ID Application"; then
+              HAS_DEV_ID="true"
+            else
+              echo "::warning::APPLE_CERTIFICATE_BASE64 does not contain a Developer ID Application certificate. Falling back to ad-hoc signing for GitHub asset release."
+            fi
+          else
+            echo "::warning::APPLE_CERTIFICATE_BASE64 secret not found. Building universal binary with ad-hoc signing for GitHub asset release."
+          fi
+
+          echo "has_dev_id=$HAS_DEV_ID" >> "$GITHUB_OUTPUT"
+
+          if [ "$HAS_DEV_ID" = "true" ]; then
             echo "Building with Developer ID Application certificate..."
             xcodebuild -project FocusBar.xcodeproj \
               -scheme FocusBar \
@@ -74,7 +88,6 @@ jobs:
               CODE_SIGNING_ALLOWED=YES \
               build
           else
-            echo "::warning::APPLE_CERTIFICATE_BASE64 secret not found. Building universal binary with ad-hoc signing for GitHub asset release."
             xcodebuild -project FocusBar.xcodeproj \
               -scheme FocusBar \
               -configuration Release \
@@ -103,14 +116,14 @@ jobs:
 
       - name: Notarize & Staple App (Developer ID)
         env:
-          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          HAS_DEV_ID: ${{ steps.build_release.outputs.has_dev_id }}
           ASC_KEY_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           APP_PATH="DerivedData/Build/Products/Release/FocusBar.app"
-          if [ -z "$APPLE_CERTIFICATE_BASE64" ] || [ -z "$ASC_KEY_BASE64" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ]; then
-            echo "::warning::Skipping notarization (requires APPLE_CERTIFICATE_BASE64, ASC_KEY_P8_BASE64, ASC_KEY_ID, ASC_ISSUER_ID)."
+          if [ "$HAS_DEV_ID" != "true" ] || [ -z "$ASC_KEY_BASE64" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ]; then
+            echo "::warning::Skipping notarization (requires Developer ID Application certificate in APPLE_CERTIFICATE_BASE64, plus ASC_KEY_P8_BASE64, ASC_KEY_ID, ASC_ISSUER_ID)."
             exit 0
           fi
 
