@@ -118,6 +118,7 @@ final class StatusBarController: NSObject {
 
     func closePopover() {
         if popover.isShown {
+            popover.contentViewController?.view.window?.makeFirstResponder(nil)
             popover.performClose(nil)
         }
     }
@@ -152,6 +153,7 @@ final class StatusBarController: NSObject {
     private func togglePopover(_ sender: AnyObject?) {
         guard let button = statusItem.button else { return }
         if popover.isShown {
+            popover.contentViewController?.view.window?.makeFirstResponder(nil)
             popover.performClose(sender)
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)

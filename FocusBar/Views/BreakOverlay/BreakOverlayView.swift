@@ -791,9 +791,12 @@ struct BreakOverlayView: View {
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(Color.white.opacity(0.12))
-                    Capsule()
-                        .fill(accent)
-                        .frame(width: max(6, geo.size.width * gvm.xpProgress))
+                    if geo.size.width > 0 {
+                        let clampedXP = min(max(gvm.xpProgress, 0), 1)
+                        Capsule()
+                            .fill(accent)
+                            .frame(width: min(geo.size.width, max(6, geo.size.width * clampedXP)))
+                    }
                 }
             }
             .frame(width: 240, height: 5)
@@ -847,9 +850,10 @@ struct BreakOverlayView: View {
             Capsule()
                 .fill(Color.white.opacity(0.12))
             GeometryReader { geo in
+                let clampedHold = min(max(holdProgress, 0), 1)
                 Capsule()
                     .fill(accent.opacity(0.75))
-                    .frame(width: geo.size.width * holdProgress)
+                    .frame(width: max(0, geo.size.width * clampedHold))
             }
             .clipShape(Capsule())
 

@@ -48,9 +48,11 @@ struct XPProgressView: View {
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(Color.primary.opacity(0.08))
-                    Capsule()
-                        .fill(accent)
-                        .frame(width: max(4, geo.size.width * clamped))
+                    if geo.size.width > 0 {
+                        Capsule()
+                            .fill(accent)
+                            .frame(width: min(geo.size.width, max(4, geo.size.width * clamped)))
+                    }
                 }
             }
             .frame(height: 4)

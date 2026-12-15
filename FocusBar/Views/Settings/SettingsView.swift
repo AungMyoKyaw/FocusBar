@@ -10,6 +10,30 @@ struct SettingsView: View {
     @State private var newPresetName: String = ""
     @State private var dataError: AppError?
     @State private var dataStatusMessage: String?
+    private enum SettingsTab: String, CaseIterable, Identifiable {
+        case timer = "Timer"
+        case audio = "Audio"
+        case integrations = "Integrations"
+        case display = "Display"
+        case goals = "Goals"
+        case data = "Data"
+        case about = "About"
+
+        var id: String { rawValue }
+        var systemImage: String {
+            switch self {
+            case .timer: return "timer"
+            case .audio: return "speaker.wave.2"
+            case .integrations: return "bolt.horizontal"
+            case .display: return "menubar.rectangle"
+            case .goals: return "target"
+            case .data: return "square.and.arrow.up"
+            case .about: return "info.circle"
+            }
+        }
+    }
+
+    @State private var selectedTab: SettingsTab = .timer
     @State private var confirmingReset = false
     @State private var showingAppPicker = false
     private let exportService: ExportService
@@ -26,21 +50,50 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        TabView {
-            timerTab
-                .tabItem { Label("Timer", systemImage: "timer") }
-            audioTab
-                .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
-            integrationsTab
-                .tabItem { Label("Integrations", systemImage: "bolt.horizontal") }
-            displayTab
-                .tabItem { Label("Display", systemImage: "menubar.rectangle") }
-            goalsTab
-                .tabItem { Label("Goals", systemImage: "target") }
-            dataTab
-                .tabItem { Label("Data", systemImage: "square.and.arrow.up") }
-            aboutTab
-                .tabItem { Label("About", systemImage: "info.circle") }
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach(SettingsTab.allCases) { tab in
+                    let isSelected = selectedTab == tab
+                    Button {
+                        selectedTab = tab
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.systemImage)
+                                .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                            Text(tab.rawValue)
+                                .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                        }
+                        .foregroundStyle(isSelected ? FocusBarTheme.focusAccent : .secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(
+                            isSelected ? FocusBarTheme.focusAccent.opacity(0.12) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tab.rawValue)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            Group {
+                switch selectedTab {
+                case .timer: timerTab
+                case .audio: audioTab
+                case .integrations: integrationsTab
+                case .display: displayTab
+                case .goals: goalsTab
+                case .data: dataTab
+                case .about: aboutTab
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 560, minHeight: 600)
         .onAppear {
@@ -210,7 +263,7 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    Button("Import...") { importCustomChime(forFocus: true) }
+                    Button("Import...") { Task { await importCustomChime(forFocus: true) } }
                         .controlSize(.small)
                     if !viewModel.customFocusChimePath.isEmpty {
                         Button("Clear") { viewModel.customFocusChimePath = "" }
@@ -225,7 +278,7 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    Button("Import...") { importCustomChime(forFocus: false) }
+                    Button("Import...") { Task { await importCustomChime(forFocus: false) } }
                         .controlSize(.small)
                     if !viewModel.customBreakChimePath.isEmpty {
                         Button("Clear") { viewModel.customBreakChimePath = "" }
@@ -606,11 +659,23 @@ struct SettingsView: View {
         timerViewModel?.soundService.updateMix(mix)
     }
 
-    private func importCustomChime(forFocus: Bool) {
+    @MainActor
+    private func importCustomChime(forFocus: Bool) async {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let srcURL = panel.url else { return }
+
+        let response: NSApplication.ModalResponse
+        let hostWindow = [NSApp.keyWindow, NSApp.mainWindow]
+            .compactMap { $0 }
+            .first { $0.isVisible && !$0.className.contains("Popover") }
+        if let hostWindow {
+            hostWindow.makeFirstResponder(nil)
+            response = await panel.beginSheetModal(for: hostWindow)
+        } else {
+            response = panel.runModal()
+        }
+        guard response == .OK, let srcURL = panel.url else { return }
 
         let fm = FileManager.default
         if let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {

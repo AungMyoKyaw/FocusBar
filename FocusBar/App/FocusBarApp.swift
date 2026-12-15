@@ -140,9 +140,11 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
         case "onboarding":
             let controller = NSHostingController(
                 rootView: OnboardingContainerView(defaults: activeDefaults, onDismiss: { [weak self] in
+                    self?.managedWindows["onboarding"]?.makeFirstResponder(nil)
                     self?.managedWindows["onboarding"]?.close()
                 })
             )
+            controller.preferredContentSize = NSSize(width: 480, height: 560)
             window = NSWindow(contentViewController: controller)
             window.title = "Welcome to FocusBar"
             window.styleMask = [.titled, .closable]
@@ -163,6 +165,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
                 rootView: StatsView(defaults: activeDefaults)
                     .modelContainer(sharedModelContainer)
             )
+            controller.preferredContentSize = NSSize(width: 760, height: 640)
             window = NSWindow(contentViewController: controller)
             window.title = "Statistics"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -173,6 +176,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
                 rootView: AchievementsView()
                     .modelContainer(sharedModelContainer)
             )
+            controller.preferredContentSize = NSSize(width: 660, height: 580)
             window = NSWindow(contentViewController: controller)
             window.title = "Achievements"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

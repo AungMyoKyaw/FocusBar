@@ -125,10 +125,10 @@ struct AchievementsView: View {
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(Color.primary.opacity(0.08))
-                    if clamped > 0 {
+                    if clamped > 0, geo.size.width > 0 {
                         Capsule()
                             .fill(FocusBarTheme.focusAccent)
-                            .frame(width: max(6, geo.size.width * clamped))
+                            .frame(width: min(geo.size.width, max(6, geo.size.width * clamped)))
                     }
                 }
             }

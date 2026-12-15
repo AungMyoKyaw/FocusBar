@@ -33,7 +33,8 @@ struct FocusByHourChart: View {
             ForEach(data, id: \.hour) { item in
                 BarMark(
                     x: .value("Hour", item.hour),
-                    y: .value("Sessions", item.count)
+                    y: .value("Sessions", item.count),
+                    width: .fixed(12)
                 )
                 .foregroundStyle(
                     selectedHour == nil || selectedHour == item.hour
@@ -97,7 +98,8 @@ struct TaskBreakdownChart: View {
         Chart(data.prefix(8), id: \.title) { item in
             BarMark(
                 x: .value("Minutes", item.minutes),
-                y: .value("Task", item.title)
+                y: .value("Task", item.title),
+                height: .fixed(18)
             )
             .foregroundStyle(FocusBarTheme.longBreakAccent.gradient)
             .cornerRadius(4)

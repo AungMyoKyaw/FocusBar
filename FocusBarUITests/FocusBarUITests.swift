@@ -6,6 +6,7 @@ final class FocusBarUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor
     private func launchApp(extraArgs: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting", "--reset-state"] + extraArgs
@@ -112,6 +113,14 @@ final class FocusBarUITests: XCTestCase {
 
         sheet.buttons["Save Session"].click()
 
+        XCTAssertTrue(window.staticTexts["XCUITest Deep Work"].waitForExistence(timeout: 3))
+
+        for rangeTitle in ["Today", "All Time", "This Week"] {
+            let segment = window.radioButtons[rangeTitle].firstMatch
+            if segment.exists {
+                segment.click()
+            }
+        }
         XCTAssertTrue(window.staticTexts["XCUITest Deep Work"].waitForExistence(timeout: 3))
     }
 

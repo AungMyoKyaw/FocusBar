@@ -239,4 +239,60 @@ final class FocusBarAuditTests: XCTestCase {
         _ = try await ResetTimerIntent().perform()
         XCTAssertEqual(vm.timerState, .idle)
     }
+
+    func testStatsViewModelEmptySingleAndMultiPointAcrossTimeRanges() throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+        let statsVM = StatsViewModel(defaults: defaults)
+
+        // Empty dataset across all time ranges
+        for range in StatsViewModel.TimeRange.allCases {
+            statsVM.timeRange = range
+            statsVM.loadStats(modelContext: context)
+            XCTAssertEqual(statsVM.totalSessions, 0)
+            XCTAssertEqual(statsVM.focusByHour.count, 24)
+            XCTAssertTrue(statsVM.focusByHour.allSatisfy { $0.count == 0 })
+            XCTAssertTrue(statsVM.taskBreakdown.isEmpty)
+            XCTAssertTrue(statsVM.projectBreakdown.isEmpty)
+        }
+
+        // Single-point and multi-point sessions across time ranges
+        let now = Date()
+        statsVM.timeRange = .daily
+        statsVM.addManualSession(durationMinutes: 25, taskTitle: "Chart Edge Case", tag: "Design", notes: "", date: now, modelContext: context)
+        XCTAssertEqual(statsVM.totalSessions, 1)
+        XCTAssertEqual(statsVM.taskBreakdown.count, 1)
+        XCTAssertEqual(statsVM.focusByHour.reduce(0) { $0 + $1.count }, 1)
+
+        statsVM.addManualSession(durationMinutes: 50, taskTitle: "Second Task", tag: "Coding", notes: "", date: now.addingTimeInterval(-3600), modelContext: context)
+        for range in StatsViewModel.TimeRange.allCases {
+            statsVM.timeRange = range
+            statsVM.loadStats(modelContext: context)
+            XCTAssertEqual(statsVM.focusByHour.count, 24)
+            XCTAssertGreaterThanOrEqual(statsVM.totalSessions, 1)
+        }
+    }
+
+    func testProgressClampingBoundsForOverlayAndTimer() {
+        let state = BreakOverlayState()
+        state.previewTotalSeconds = 0
+        state.previewRemainingSeconds = 100
+        XCTAssertEqual(state.previewProgress, 0)
+
+        state.previewTotalSeconds = 300
+        state.previewRemainingSeconds = 400
+        XCTAssertEqual(state.previewProgress, 0)
+
+        state.previewRemainingSeconds = -10
+        XCTAssertEqual(state.previewProgress, 1)
+
+        let timerVM = TimerViewModel(
+            timerService: TimerService(defaults: defaults, debounceInterval: 0),
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+        XCTAssertEqual(timerVM.sessionProgress, 0)
+    }
 }
