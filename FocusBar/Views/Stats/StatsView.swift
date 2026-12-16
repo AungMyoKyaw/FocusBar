@@ -265,6 +265,7 @@ private struct ManualSessionSheet: View {
                 Stepper("Duration: \(durationMinutes) min", value: $durationMinutes, in: 1...240)
                     .monospacedDigit()
                 TextField("Task", text: $taskTitle)
+                    .accessibilityIdentifier("manualSessionTaskField")
                 Picker("Tag", selection: $selectedTag) {
                     Text("None").tag("")
                     ForEach(Constants.defaultTags, id: \.self) { tag in

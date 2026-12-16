@@ -57,6 +57,10 @@ final class StreakService {
             return
         }
 
+        guard currentStreak > 0 else {
+            return
+        }
+
         if useStreakFreeze() {
             lastStreakDate = yesterday
             LoggingService.logInfo("Streak freeze auto-applied, streak preserved at \(currentStreak)", category: .gamification)
@@ -65,6 +69,7 @@ final class StreakService {
 
         LoggingService.logInfo("Streak broken, resetting from \(currentStreak) to 0", category: .gamification)
         currentStreak = 0
+        lastStreakDate = ""
     }
 
     func incrementStreak() {

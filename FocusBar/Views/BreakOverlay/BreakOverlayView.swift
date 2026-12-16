@@ -850,10 +850,12 @@ struct BreakOverlayView: View {
             Capsule()
                 .fill(Color.white.opacity(0.12))
             GeometryReader { geo in
-                let clampedHold = min(max(holdProgress, 0), 1)
-                Capsule()
-                    .fill(accent.opacity(0.75))
-                    .frame(width: max(0, geo.size.width * clampedHold))
+                if geo.size.width > 0 {
+                    let clampedHold = min(max(holdProgress, 0), 1)
+                    Capsule()
+                        .fill(accent.opacity(0.75))
+                        .frame(width: min(geo.size.width, max(0, geo.size.width * clampedHold)))
+                }
             }
             .clipShape(Capsule())
 

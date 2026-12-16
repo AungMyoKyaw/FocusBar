@@ -106,7 +106,7 @@ final class FocusBarUITests: XCTestCase {
         let sheet = window.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 3))
 
-        let taskField = sheet.textFields.firstMatch
+        let taskField = sheet.textFields["manualSessionTaskField"].firstMatch
         XCTAssertTrue(taskField.waitForExistence(timeout: 2))
         taskField.click()
         taskField.typeText("XCUITest Deep Work")

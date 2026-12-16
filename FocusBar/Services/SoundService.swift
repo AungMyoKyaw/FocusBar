@@ -70,6 +70,9 @@ final class SoundService {
             NSSound.beep()
             return
         }
+        if nsSound.isPlaying {
+            nsSound.stop()
+        }
         nsSound.volume = clampedVol
         nsSound.play()
     }

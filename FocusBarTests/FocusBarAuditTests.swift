@@ -295,4 +295,43 @@ final class FocusBarAuditTests: XCTestCase {
         )
         XCTAssertEqual(timerVM.sessionProgress, 0)
     }
+
+    func testZeroStreakDoesNotConsumeFreezeOrResetOnStaleLastStreakDate() {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        let threeDaysAgo = Calendar.current.date(byAdding: .day, value: -3, to: Date())!
+        let service = StreakService(defaults: defaults)
+        defaults.set(Calendar.current.component(.weekOfYear, from: Date()), forKey: UserDefaultsKeys.lastFreezeResetWeek)
+        service.currentStreak = 0
+        service.streakFreezesRemaining = 1
+        service.lastStreakDate = formatter.string(from: threeDaysAgo)
+
+        service.checkAndUpdateStreak()
+
+        XCTAssertEqual(service.currentStreak, 0)
+        XCTAssertEqual(service.streakFreezesRemaining, 1)
+        XCTAssertFalse(service.hasUsedStreakFreeze)
+    }
+
+    func testExhaustedFreezeClearsLastStreakDateWhenResettingStreak() {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        let threeDaysAgo = Calendar.current.date(byAdding: .day, value: -3, to: Date())!
+        let service = StreakService(defaults: defaults)
+        defaults.set(Calendar.current.component(.weekOfYear, from: Date()), forKey: UserDefaultsKeys.lastFreezeResetWeek)
+        service.currentStreak = 5
+        service.streakFreezesRemaining = 0
+        service.lastStreakDate = formatter.string(from: threeDaysAgo)
+
+        service.checkAndUpdateStreak()
+
+        XCTAssertEqual(service.currentStreak, 0)
+        XCTAssertEqual(service.lastStreakDate, "")
+    }
 }

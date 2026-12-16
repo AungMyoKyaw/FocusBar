@@ -58,10 +58,12 @@ final class StatusBarController: NSObject {
     private var lastObservedDisplayMode: MenuBarDisplayMode = .timerText
     private var lastObservedShowEndTime: Bool = false
     private var observationGeneration: Int = 0
+    private var isDisplayAsleepOrLocked: Bool = false
 
     private weak var observedWindow: NSWindow?
     nonisolated(unsafe) private var occlusionObserver: NSObjectProtocol?
     nonisolated(unsafe) private var defaultsObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
 
     init(
         timerViewModel: TimerViewModel,
@@ -101,6 +103,34 @@ final class StatusBarController: NSObject {
             }
         }
 
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let sleepNames: [NSNotification.Name] = [
+            NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.sessionDidResignActiveNotification
+        ]
+        for name in sleepNames {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isDisplayAsleepOrLocked = true
+                }
+            }
+            workspaceObservers.append(token)
+        }
+        let wakeNames: [NSNotification.Name] = [
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ]
+        for name in wakeNames {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isDisplayAsleepOrLocked = false
+                    self.render(force: true)
+                }
+            }
+            workspaceObservers.append(token)
+        }
+
         lastObservedDisplayMode = currentDisplayMode()
         lastObservedShowEndTime = defaults.bool(forKey: UserDefaultsKeys.showEndTimeInMenuBar)
         render(force: true)
@@ -114,6 +144,9 @@ final class StatusBarController: NSObject {
         if let defaultsObserver {
             NotificationCenter.default.removeObserver(defaultsObserver)
         }
+        for token in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+        }
     }
 
     func closePopover() {
@@ -121,6 +154,7 @@ final class StatusBarController: NSObject {
             popover.contentViewController?.view.window?.makeFirstResponder(nil)
             popover.performClose(nil)
         }
+        popover.behavior = .transient
     }
 
     func openPopover(keepOpen: Bool = false) {
@@ -155,7 +189,9 @@ final class StatusBarController: NSObject {
         if popover.isShown {
             popover.contentViewController?.view.window?.makeFirstResponder(nil)
             popover.performClose(sender)
+            popover.behavior = .transient
         } else {
+            popover.behavior = .transient
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             NSApp.activate(ignoringOtherApps: true)
@@ -314,8 +350,11 @@ final class StatusBarController: NSObject {
         )
         let modeKey = "\(displayMode.rawValue)|\(showEndTime)|\(isIdle)"
 
-        // When the status item is occluded (e.g. crowded menu bar / behind notch), skip
-        // 1Hz tick mutations completely so macOS never oscillates menu bar layout.
+        // When the display is asleep/locked or the status item is occluded (e.g. crowded menu bar / behind notch),
+        // skip 1Hz tick mutations so macOS never oscillates menu bar layout or invalidates torn-down snapshot scenes.
+        if !force && isDisplayAsleepOrLocked {
+            return
+        }
         if !force,
            hasRenderedOnce,
            modeKey == lastModeKey,
@@ -363,13 +402,17 @@ final class StatusBarController: NSObject {
         if newTitle != lastTitle {
             if newTitle.isEmpty {
                 button.attributedTitle = NSAttributedString(string: "")
-                button.imagePosition = .imageOnly
+                if button.imagePosition != .imageOnly {
+                    button.imagePosition = .imageOnly
+                }
             } else {
                 button.attributedTitle = NSAttributedString(
                     string: newTitle,
                     attributes: [.font: monospacedFont]
                 )
-                button.imagePosition = .imageLeading
+                if button.imagePosition != .imageLeading {
+                    button.imagePosition = .imageLeading
+                }
             }
             lastTitle = newTitle
         }

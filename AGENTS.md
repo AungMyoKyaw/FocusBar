@@ -19,8 +19,11 @@ make build
 # Release build (signed with Apple Developer certificate and hardened runtime)
 make release
 
-# Verify code signature and entitlements
+# Verify code signature and entitlements (ensures get-task-allow is absent)
 make verify-signature
+
+# Check local notarization & App Store Connect readiness
+make notarize-check
 
 # Archive for App Store
 make archive
@@ -28,11 +31,14 @@ make archive
 # Export for App Store Connect upload
 make export-appstore
 
-# Unit tests (Swift Testing)
+# Unit tests + headless offscreen UI tests (completely background, zero focus stealing)
 make test
 # or: xcodebuild test -project FocusBar.xcodeproj -scheme FocusBar -destination 'platform=macOS' -only-testing:FocusBarTests
 
-# UI tests (XCTest)
+# Background / non-focus-stealing UI & offscreen rendering verification
+make ui-test-headless
+
+# Foreground UI tests (XCTest — WARNING: hijacks active desktop cursor, keyboard, and window focus)
 make ui-test
 # or: xcodebuild test -project FocusBar.xcodeproj -scheme FocusBar -destination 'platform=macOS' -only-testing:FocusBarUITests
 ```
@@ -46,8 +52,17 @@ make ui-test
 - `FocusBar/Services/`: `TimerService`, `GamificationService`, `StreakService`, `NotificationService`, `ReminderService`, `ExportService`, `LoggingService`.
 - `FocusBar/Utilities/`: `Constants`, `UserDefaultsKeys`, `FocusBarTheme`.
 - `FocusBar/Views/`: `MenuBar/`, `Settings/`, `Stats/`, `Achievements/`, `Onboarding/`, `Components/`.
-- `FocusBarTests/`: Swift Testing unit tests (`@Test`, `#expect`).
+- `FocusBarTests/`: Swift Testing & XCTest unit tests plus `HeadlessUITests.swift` (offscreen `NSHostingView` rendering & UI state verification with zero focus stealing).
 - `FocusBarUITests/`: XCTest UI tests.
+- `ci_scripts/`: Xcode Cloud lifecycle scripts (`ci_post_clone.sh`, `ci_pre_xcodebuild.sh`, `ci_post_xcodebuild.sh`).
+- `FocusBar.xcodeproj/xcshareddata/xcschemes/FocusBar.xcscheme`: Shared Xcode scheme used by Xcode Cloud and `xcodebuild`.
+
+## Xcode Cloud
+
+App Store Connect and TestFlight CI/CD are configured for **Xcode Cloud** (see `docs/XCODE_CLOUD.md`):
+- `ci_post_clone.sh` and `ci_pre_xcodebuild.sh` set `CURRENT_PROJECT_VERSION` to `$CI_BUILD_NUMBER`.
+- When `CI_XCODEBUILD_ACTION=archive`, `ci_pre_xcodebuild.sh` switches `CODE_SIGN_ENTITLEMENTS` to `FocusBar/FocusBar-AppStore.entitlements` and adds `-DMAC_APP_STORE`.
+- `ci_post_xcodebuild.sh` verifies the archive signature, `app-sandbox` entitlement, and absence of `network.client` / `get-task-allow`.
 
 ## Gotchas
 

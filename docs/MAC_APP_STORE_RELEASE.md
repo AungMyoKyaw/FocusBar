@@ -79,7 +79,11 @@ If `make export-appstore` reports a missing **Apple Distribution** or **Mac Inst
 
 ---
 
-## 4. GitHub Actions CI/CD Pipeline (`appstore-release.yml`)
+## 4. Xcode Cloud CI/CD Pipeline (Primary)
+
+Mac App Store and TestFlight builds are automated via **Xcode Cloud** using the shared scheme (`FocusBar.xcodeproj/xcshareddata/xcschemes/FocusBar.xcscheme`) and `ci_scripts/` (`ci_post_clone.sh`, `ci_pre_xcodebuild.sh`, `ci_post_xcodebuild.sh`). See [XCODE_CLOUD.md](XCODE_CLOUD.md) for workflow configuration, `$CI_BUILD_NUMBER` versioning, and automatic `-DMAC_APP_STORE` / `FocusBar-AppStore.entitlements` switching.
+
+## 5. GitHub Actions CI/CD Pipeline (`appstore-release.yml`, Legacy / Manual Fallback)
 
 All macOS workflows (`build.yml`, `release.yml`, `appstore-release.yml`) run on GitHub's latest GA Apple Silicon runner: **`xcode-27`** (macOS 27 + Xcode 27).
 
