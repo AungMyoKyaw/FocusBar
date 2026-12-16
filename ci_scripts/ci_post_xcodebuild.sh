@@ -4,6 +4,19 @@ set -euo pipefail
 echo "=== Xcode Cloud: ci_post_xcodebuild ==="
 echo "Action: ${CI_XCODEBUILD_ACTION:-n/a}"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FALLBACK_REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+if [ -n "${CI_PRIMARY_REPOSITORY_PATH:-}" ] && [ -d "${CI_PRIMARY_REPOSITORY_PATH}" ]; then
+  if [ -f "${CI_PRIMARY_REPOSITORY_PATH}/FocusBar.xcodeproj/project.pbxproj" ] || [ ! -f "${FALLBACK_REPO_ROOT}/FocusBar.xcodeproj/project.pbxproj" ]; then
+    REPO_ROOT="${CI_PRIMARY_REPOSITORY_PATH}"
+  else
+    REPO_ROOT="${FALLBACK_REPO_ROOT}"
+  fi
+else
+  REPO_ROOT="${FALLBACK_REPO_ROOT}"
+fi
+cd "$REPO_ROOT"
+
 if [ "${CI_XCODEBUILD_ACTION:-}" = "archive" ] && [ -n "${CI_ARCHIVE_PATH:-}" ]; then
   APP_PATH="${CI_ARCHIVE_PATH}/Products/Applications/FocusBar.app"
   if [ ! -d "$APP_PATH" ]; then
