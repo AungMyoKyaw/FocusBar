@@ -53,8 +53,8 @@ struct StatsView: View {
                 }
 
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 135), spacing: 12)],
-                    spacing: 12
+                    columns: [GridItem(.adaptive(minimum: 120), spacing: 10)],
+                    spacing: 10
                 ) {
                     StatCard(
                         title: "Focus Hours",

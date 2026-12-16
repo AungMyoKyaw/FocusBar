@@ -306,6 +306,8 @@ struct FloatingTimerView: View {
         } label: {
             ZStack {
                 Circle()
+                    .fill(Color(nsColor: .windowBackgroundColor).opacity(0.88))
+                Circle()
                     .fill(.ultraThinMaterial)
 
                 ForEach(0..<12, id: \.self) { tick in
@@ -417,6 +419,7 @@ struct FloatingTimerView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(width: 224, height: 54)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: Capsule())
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(
             Capsule()
@@ -520,6 +523,7 @@ struct FloatingTimerView: View {
         }
         .padding(14)
         .frame(width: 176, height: 204)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)

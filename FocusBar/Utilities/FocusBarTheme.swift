@@ -23,17 +23,22 @@ enum FocusBarTheme {
 extension View {
     @ViewBuilder
     func focusGlassCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
-        if #available(macOS 26, *) {
-            if let tint {
-                self.glassEffect(.regular.tint(tint).interactive(interactive), in: Capsule())
-            } else {
-                self.glassEffect(.regular.interactive(interactive), in: Capsule())
-            }
-        } else {
-            self.background(
-                (tint ?? Color.primary).opacity(tint == nil ? 0.08 : 0.16),
+        let base = self
+            .background(
+                (tint ?? Color.primary).opacity(tint == nil ? 0.08 : 0.90),
                 in: Capsule()
             )
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        Color.primary.opacity(tint == nil ? 0.12 : 0.0),
+                        lineWidth: 1
+                    )
+            )
+        if #available(macOS 26, *), tint == nil {
+            base.glassEffect(.regular.interactive(interactive), in: Capsule())
+        } else {
+            base
         }
     }
 

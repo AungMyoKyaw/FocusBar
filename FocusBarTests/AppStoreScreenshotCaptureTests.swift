@@ -59,16 +59,34 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             ("App Store Metadata", "Planning"),
             ("Study Combine Timers", "Study")
         ]
-        let countsByDayOffset = [5, 4, 6, 3, 5, 4, 2, 5, 4, 6, 3, 4, 5, 4]
+        let hoursPool = [9, 10, 10, 11, 13, 14, 14, 15, 16, 17, 19, 20]
 
-        for (dayOffset, count) in countsByDayOffset.enumerated() {
+        // Populate full 16 weeks (112 days) for rich heatmap & hourly charts
+        for dayOffset in 0..<112 {
             guard let dayDate = calendar.date(byAdding: .day, value: -dayOffset, to: now) else { continue }
             let startOfDay = calendar.startOfDay(for: dayDate)
+            let weekday = calendar.component(.weekday, from: startOfDay) // 1=Sun..7=Sat
+            let isWeekend = (weekday == 1 || weekday == 7)
+
+            let count: Int
+            if dayOffset < 14 {
+                // Recent 2 weeks: active 12-day streak
+                let recentCounts = [5, 4, 6, 3, 5, 4, 2, 5, 4, 6, 3, 4, 5, 4]
+                count = recentCounts[dayOffset]
+            } else if isWeekend {
+                count = (dayOffset % 3 == 0) ? 0 : ((dayOffset % 2) + 1)
+            } else {
+                let pattern = [4, 5, 3, 6, 4, 2, 5, 3]
+                count = pattern[dayOffset % pattern.count]
+            }
+
+            guard count > 0 else { continue }
+
             var totalMinutes = 0
             var totalXP = 0
 
             for idx in 0..<count {
-                let hour = 9 + (idx * 2) % 10
+                let hour = hoursPool[(dayOffset * 3 + idx) % hoursPool.count]
                 let startTime = calendar.date(bySettingHour: hour, minute: 15, second: 0, of: startOfDay) ?? startOfDay
                 let task = tasks[(dayOffset + idx) % tasks.count]
                 let session = Session(
@@ -89,7 +107,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
                 date: startOfDay,
                 pomodorosCompleted: count,
                 totalFocusMinutes: totalMinutes,
-                streakMaintained: true,
+                streakMaintained: count >= 4,
                 xpEarned: totalXP
             )
             container.mainContext.insert(daily)
@@ -110,12 +128,32 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
     private func renderRetinaOffscreen<V: View>(
         _ view: V,
         size: CGSize,
-        appearance: NSAppearance.Name = .aqua
+        appearance: NSAppearance.Name = .aqua,
+        opaqueBackground: NSColor? = .windowBackgroundColor
     ) throws -> Data {
+        let resolvedAppearance = NSAppearance(named: appearance)
         let hostingView = NSHostingView(rootView: view)
-        hostingView.appearance = NSAppearance(named: appearance)
+        hostingView.appearance = resolvedAppearance
         hostingView.frame = NSRect(origin: .zero, size: size)
+
+        // Attach to an offscreen window (never ordered front) so SwiftUI lays out all layers cleanly
+        let offscreenWindow = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        offscreenWindow.isReleasedWhenClosed = false
+        offscreenWindow.appearance = resolvedAppearance
+        offscreenWindow.backgroundColor = opaqueBackground ?? .clear
+        offscreenWindow.isOpaque = (opaqueBackground != nil)
+        offscreenWindow.contentView = hostingView
+        defer { offscreenWindow.close() }
+
         hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+        hostingView.layoutSubtreeIfNeeded()
+        hostingView.displayIfNeeded()
 
         let scale = 2
         guard let rep = NSBitmapImageRep(
@@ -133,6 +171,17 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             throw NSError(domain: "AppStoreScreenshotCaptureTests", code: 1)
         }
         rep.size = size
+
+        if let opaqueBackground, let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            resolvedAppearance?.performAsCurrentDrawingAppearance {
+                opaqueBackground.setFill()
+                NSRect(origin: .zero, size: size).fill()
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
         hostingView.cacheDisplay(in: hostingView.bounds, to: rep)
 
         guard let pngData = rep.representation(using: .png, properties: [:]) else {
@@ -155,50 +204,18 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
         try seedRealisticData(container: container)
         let vm = makeTimerViewModel(container: container)
 
-        // 1. Menu Bar Popover Ready (idle)
-        let readyPng = try renderRetinaOffscreen(
-            MenuBarView(timerViewModel: vm)
-                .modelContainer(container)
-                .background(Color(nsColor: .windowBackgroundColor)),
-            size: CGSize(width: 340, height: 530)
-        )
-        try readyPng.write(to: outURL.appendingPathComponent("01-menubar-ready.png"))
-
-        // 2. Active Pomodoro Timer
+        // 2. Active Pomodoro Timer (mid-session ~18:42 remaining with visible progress arc)
         vm.startFocus(duration: 25)
+        vm.timerService.remainingSeconds = 1122
         let activePng = try renderRetinaOffscreen(
             MenuBarView(timerViewModel: vm)
-                .modelContainer(container)
-                .background(Color(nsColor: .windowBackgroundColor)),
-            size: CGSize(width: 340, height: 530)
+                .modelContainer(container),
+            size: CGSize(width: 336, height: 530),
+            opaqueBackground: .windowBackgroundColor
         )
         try activePng.write(to: outURL.appendingPathComponent("02-active-pomodoro.png"))
 
-        // 3. Break / Break Overlay
-        let overlayState = BreakOverlayState()
-        overlayState.phase = .active
-        overlayState.isPreview = true
-        overlayState.previewTotalSeconds = 300
-        overlayState.previewRemainingSeconds = 264
-        overlayState.physicalCue = "Look 20ft away · Stand up · Breathe"
-        overlayState.earnedXP = 35
-        let breakOverlayPng = try renderRetinaOffscreen(
-            BreakOverlayView(
-                timerViewModel: vm,
-                overlayState: overlayState,
-                onSnooze: {},
-                onSkipBreak: {},
-                onStartNextFocus: {},
-                onStopCycle: {},
-                onDismiss: {}
-            )
-            .modelContainer(container),
-            size: CGSize(width: 1280, height: 800),
-            appearance: .darkAqua
-        )
-        try breakOverlayPng.write(to: outURL.appendingPathComponent("03-break-overlay.png"))
-
-        // 4. Floating Timer (Expanded Dial & Compact Pill)
+        // 4. Floating Timer (Expanded Dial & Compact Pill) — active mid-session 18:42
         let floatingExpandedPng = try renderRetinaOffscreen(
             FloatingTimerView(
                 timerViewModel: vm,
@@ -210,7 +227,8 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
                 onClose: {}
             )
             .modelContainer(container),
-            size: FloatingWidgetSize.expanded.dimensions
+            size: FloatingWidgetSize.expanded.dimensions,
+            opaqueBackground: nil
         )
         try floatingExpandedPng.write(to: outURL.appendingPathComponent("04-floating-timer.png"))
 
@@ -225,45 +243,84 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
                 onClose: {}
             )
             .modelContainer(container),
-            size: FloatingWidgetSize.compact.dimensions
+            size: FloatingWidgetSize.compact.dimensions,
+            opaqueBackground: nil
         )
         try floatingCompactPng.write(to: outURL.appendingPathComponent("04b-floating-timer-compact.png"))
 
         vm.stopCycle()
 
-        // 5. Statistics & Charts
+        // 1. Menu Bar Popover Ready (idle)
+        let readyPng = try renderRetinaOffscreen(
+            MenuBarView(timerViewModel: vm)
+                .modelContainer(container),
+            size: CGSize(width: 336, height: 530),
+            opaqueBackground: .windowBackgroundColor
+        )
+        try readyPng.write(to: outURL.appendingPathComponent("01-menubar-ready.png"))
+
+        // 3. Break / Break Overlay (real active break overlay without preview banner)
+        vm.selectSessionType(.shortBreak)
+        vm.startFocus(duration: 5)
+        vm.timerService.remainingSeconds = 264
+        let overlayState = BreakOverlayState()
+        overlayState.phase = .active
+        overlayState.isPreview = false
+        overlayState.strictness = .friction
+        overlayState.canSnooze = true
+        overlayState.physicalCue = "Look 20ft away · Stand up · Breathe"
+        overlayState.earnedXP = 35
+        let breakOverlayPng = try renderRetinaOffscreen(
+            BreakOverlayView(
+                timerViewModel: vm,
+                overlayState: overlayState,
+                onSnooze: {},
+                onSkipBreak: {},
+                onStartNextFocus: {},
+                onStopCycle: {},
+                onDismiss: {}
+            )
+            .modelContainer(container),
+            size: CGSize(width: 680, height: 680),
+            appearance: .darkAqua,
+            opaqueBackground: NSColor(red: 0.06, green: 0.07, blue: 0.09, alpha: 1.0)
+        )
+        try breakOverlayPng.write(to: outURL.appendingPathComponent("03-break-overlay.png"))
+        vm.stopCycle()
+
+        // 5. Statistics & Charts (full Focus by Hour chart, 16-week heatmap, single-row 5 KPIs)
         let statsPng = try renderRetinaOffscreen(
             StatsView(defaults: defaults)
-                .modelContainer(container)
-                .background(Color(nsColor: .windowBackgroundColor)),
-            size: CGSize(width: 760, height: 620)
+                .modelContainer(container),
+            size: CGSize(width: 780, height: 740),
+            opaqueBackground: .windowBackgroundColor
         )
         try statsPng.write(to: outURL.appendingPathComponent("05-stats-charts.png"))
 
-        // 6. Achievements
+        // 6. Achievements (clean row boundary, no half-sliced bottom cards)
         let achievementsPng = try renderRetinaOffscreen(
             AchievementsView()
-                .modelContainer(container)
-                .background(Color(nsColor: .windowBackgroundColor)),
-            size: CGSize(width: 720, height: 580)
+                .modelContainer(container),
+            size: CGSize(width: 720, height: 616),
+            opaqueBackground: .windowBackgroundColor
         )
         try achievementsPng.write(to: outURL.appendingPathComponent("06-achievements.png"))
 
-        // 7. Settings
+        // 7. Settings (height >= minHeight 600 so top tabs & bottom toggle are unclipped)
         let settingsPng = try renderRetinaOffscreen(
             SettingsView(timerViewModel: vm, defaults: defaults)
-                .modelContainer(container)
-                .background(Color(nsColor: .windowBackgroundColor)),
-            size: CGSize(width: 640, height: 560)
+                .modelContainer(container),
+            size: CGSize(width: 640, height: 720),
+            opaqueBackground: .windowBackgroundColor
         )
         try settingsPng.write(to: outURL.appendingPathComponent("07-settings.png"))
 
-        // 8. Onboarding
+        // 8. Onboarding (unclipped progress bar & non-truncated subtitle)
         let onboardingPng = try renderRetinaOffscreen(
             OnboardingContainerView(defaults: defaults)
-                .modelContainer(container)
-                .background(Color(nsColor: .windowBackgroundColor)),
-            size: CGSize(width: 480, height: 560)
+                .modelContainer(container),
+            size: CGSize(width: 480, height: 560),
+            opaqueBackground: .windowBackgroundColor
         )
         try onboardingPng.write(to: outURL.appendingPathComponent("08-onboarding.png"))
     }

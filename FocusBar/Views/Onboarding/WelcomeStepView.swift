@@ -5,16 +5,16 @@ struct WelcomeStepView: View {
     let onContinue: () -> Void
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
+        VStack(spacing: 18) {
+            Spacer(minLength: 4)
 
             if let icon = NSApp.applicationIconImage {
                 Image(nsImage: icon)
                     .resizable()
-                    .frame(width: 72, height: 72)
+                    .frame(width: 68, height: 68)
             } else {
                 Image(systemName: "timer")
-                    .font(.system(size: 64))
+                    .font(.system(size: 60))
                     .foregroundStyle(Color.accentColor)
             }
 
@@ -26,17 +26,18 @@ struct WelcomeStepView: View {
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 FeatureRow(icon: "timer", title: "Focus Timer", description: "Run Pomodoro and break cycles from your menu bar")
                 FeatureRow(icon: "star.fill", title: "XP & Achievements", description: "Track progress across 30 levels and 20 milestones")
                 FeatureRow(icon: "flame.fill", title: "Daily Streaks", description: "Hit your daily target with automatic weekly freezes")
                 FeatureRow(icon: "checklist", title: "Apple Reminders", description: "Link sessions to tasks and log focus time")
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 20)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             OnboardingPrimaryButton(
                 title: "Continue",
@@ -45,7 +46,8 @@ struct WelcomeStepView: View {
                 action: onContinue
             )
         }
-        .padding(32)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 24)
     }
 }
 
