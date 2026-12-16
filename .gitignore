@@ -24,6 +24,7 @@ service-account*.json
 .claude/
 .gemini/
 .windsurf/
+.playwright-cli/
 scratch/
 MEMORY.md
 *.swiftpm/
