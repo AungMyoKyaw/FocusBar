@@ -17,6 +17,11 @@ else
 fi
 cd "$REPO_ROOT"
 
+if [ ! -f "FocusBar.xcodeproj/project.pbxproj" ]; then
+  echo "Skipping project.pbxproj update (not present during ${CI_XCODEBUILD_ACTION:-unknown})."
+  exit 0
+fi
+
 # test-without-building runs against pre-built test products and may not have a
 # mutable source checkout or need project.pbxproj edits.
 case "${CI_XCODEBUILD_ACTION:-}" in
