@@ -50,13 +50,13 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
         defaults.set(streakDayFmt.string(from: Date()), forKey: UserDefaultsKeys.lastStreakDate)
         defaults.set(1, forKey: UserDefaultsKeys.streakFreezesRemaining)
         defaults.set(4, forKey: UserDefaultsKeys.dailyGoal)
-        defaults.set("Ship FocusBar 3.0", forKey: UserDefaultsKeys.quickTaskTitle)
+        defaults.set("Ship FocusBar 3.0.1", forKey: UserDefaultsKeys.quickTaskTitle)
         defaults.set("Coding", forKey: UserDefaultsKeys.quickTaskTag)
 
         let calendar = Calendar.current
         let now = Date()
         let tasks = [
-            ("Ship FocusBar 3.0", "Coding"),
+            ("Ship FocusBar 3.0.1", "Coding"),
             ("Refine Chronograph Dial", "Design"),
             ("Write Release Notes", "Writing"),
             ("SwiftData Query Audit", "Coding"),
@@ -194,6 +194,14 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
         return pngData
     }
 
+    private func saveScreenshot(_ data: Data, named fileName: String, to dir: URL) throws {
+        try data.write(to: dir.appendingPathComponent(fileName))
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+        attachment.name = fileName
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testCaptureAllAppStoreRawScenarios() throws {
         let env = ProcessInfo.processInfo.environment
         guard env["FOCUSBAR_CAPTURE_RAW"] == "1" else {
@@ -217,7 +225,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             size: CGSize(width: 336, height: 530),
             opaqueBackground: .windowBackgroundColor
         )
-        try activePng.write(to: outURL.appendingPathComponent("02-active-pomodoro.png"))
+        try saveScreenshot(activePng, named: "02-active-pomodoro.png", to: outURL)
 
         // 4. Floating Timer (Expanded Dial & Compact Pill) — active mid-session 18:42
         let floatingExpandedPng = try renderRetinaOffscreen(
@@ -234,7 +242,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             size: FloatingWidgetSize.expanded.dimensions,
             opaqueBackground: nil
         )
-        try floatingExpandedPng.write(to: outURL.appendingPathComponent("04-floating-timer.png"))
+        try saveScreenshot(floatingExpandedPng, named: "04-floating-timer.png", to: outURL)
 
         let floatingCompactPng = try renderRetinaOffscreen(
             FloatingTimerView(
@@ -250,7 +258,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             size: FloatingWidgetSize.compact.dimensions,
             opaqueBackground: nil
         )
-        try floatingCompactPng.write(to: outURL.appendingPathComponent("04b-floating-timer-compact.png"))
+        try saveScreenshot(floatingCompactPng, named: "04b-floating-timer-compact.png", to: outURL)
 
         vm.stopCycle()
 
@@ -261,7 +269,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             size: CGSize(width: 336, height: 530),
             opaqueBackground: .windowBackgroundColor
         )
-        try readyPng.write(to: outURL.appendingPathComponent("01-menubar-ready.png"))
+        try saveScreenshot(readyPng, named: "01-menubar-ready.png", to: outURL)
 
         // 3. Break / Break Overlay (real active break overlay without preview banner)
         vm.selectSessionType(.shortBreak)
@@ -289,7 +297,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             appearance: .darkAqua,
             opaqueBackground: NSColor(red: 0.06, green: 0.07, blue: 0.09, alpha: 1.0)
         )
-        try breakOverlayPng.write(to: outURL.appendingPathComponent("03-break-overlay.png"))
+        try saveScreenshot(breakOverlayPng, named: "03-break-overlay.png", to: outURL)
         vm.stopCycle()
 
         // 5. Statistics & Charts (full Focus by Hour chart, 16-week heatmap, single-row 5 KPIs)
@@ -299,7 +307,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             size: CGSize(width: 780, height: 740),
             opaqueBackground: .windowBackgroundColor
         )
-        try statsPng.write(to: outURL.appendingPathComponent("05-stats-charts.png"))
+        try saveScreenshot(statsPng, named: "05-stats-charts.png", to: outURL)
 
         // 6. Achievements (clean row boundary, no half-sliced bottom cards)
         let achievementsPng = try renderRetinaOffscreen(
@@ -308,7 +316,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             size: CGSize(width: 720, height: 616),
             opaqueBackground: .windowBackgroundColor
         )
-        try achievementsPng.write(to: outURL.appendingPathComponent("06-achievements.png"))
+        try saveScreenshot(achievementsPng, named: "06-achievements.png", to: outURL)
 
         // 7. Settings (height >= minHeight 600 so top tabs & bottom toggle are unclipped)
         let settingsPng = try renderRetinaOffscreen(
@@ -317,7 +325,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             size: CGSize(width: 640, height: 720),
             opaqueBackground: .windowBackgroundColor
         )
-        try settingsPng.write(to: outURL.appendingPathComponent("07-settings.png"))
+        try saveScreenshot(settingsPng, named: "07-settings.png", to: outURL)
 
         // 8. Onboarding (unclipped progress bar & non-truncated subtitle)
         let onboardingPng = try renderRetinaOffscreen(
@@ -326,6 +334,59 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             size: CGSize(width: 480, height: 560),
             opaqueBackground: .windowBackgroundColor
         )
-        try onboardingPng.write(to: outURL.appendingPathComponent("08-onboarding.png"))
+        try saveScreenshot(onboardingPng, named: "08-onboarding.png", to: outURL)
+
+        try captureReadmeScreenshots(
+            outURL: outURL,
+            container: container,
+            activePng: activePng,
+            readyPng: readyPng,
+            settingsPng: settingsPng
+        )
+    }
+
+    private func captureReadmeScreenshots(
+        outURL: URL,
+        container: ModelContainer,
+        activePng: Data,
+        readyPng: Data,
+        settingsPng: Data
+    ) throws {
+        let readmeURL = outURL.appendingPathComponent("readme", isDirectory: true)
+        try FileManager.default.createDirectory(at: readmeURL, withIntermediateDirectories: true)
+
+        try saveScreenshot(activePng, named: "menubar-active.png", to: readmeURL)
+        try saveScreenshot(readyPng, named: "menubar-timer.png", to: readmeURL)
+        try saveScreenshot(settingsPng, named: "settings.png", to: readmeURL)
+
+        let ranges: [(StatsViewModel.TimeRange, String)] = [
+            (.daily, "stats-today.png"),
+            (.weekly, "stats-week.png"),
+            (.monthly, "stats-month.png")
+        ]
+        for (range, fileName) in ranges {
+            let png = try renderRetinaOffscreen(
+                StatsView(defaults: defaults, initialTimeRange: range)
+                    .modelContainer(container),
+                size: CGSize(width: 780, height: 740),
+                opaqueBackground: .windowBackgroundColor
+            )
+            try saveScreenshot(png, named: fileName, to: readmeURL)
+        }
+
+        let filters: [(AchievementsView.Filter, String)] = [
+            (.all, "achievements-all.png"),
+            (.unlocked, "achievements-unlocked.png"),
+            (.locked, "achievements-locked.png")
+        ]
+        for (filter, fileName) in filters {
+            let png = try renderRetinaOffscreen(
+                AchievementsView(initialFilter: filter)
+                    .modelContainer(container),
+                size: CGSize(width: 720, height: 616),
+                opaqueBackground: .windowBackgroundColor
+            )
+            try saveScreenshot(png, named: fileName, to: readmeURL)
+        }
     }
 }

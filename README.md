@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://aungmyokyaw.github.io/FocusBar/"><strong>Website</strong></a> ·
-  <a href="https://github.com/AungMyoKyaw/FocusBar/releases/latest"><strong>Download v2.0.3</strong></a> ·
+  <a href="https://github.com/AungMyoKyaw/FocusBar/releases/latest"><strong>Download v3.0.1</strong></a> ·
   <a href="#installation"><strong>Homebrew</strong></a>
 </p>
 
@@ -37,11 +37,11 @@
 
 - **Precision Chronograph Dial**: Radial dial with 60 perimeter ticks, tabular non-jitter countdown typography, quick `-5m` / `+5m` idle adjustments, `+5m` active extension, and optional **Overtime Mode** (`+MM:SS` count-up).
 - **Draggable Multi-Size Floating Widget**: Pop out an always-on-top widget anywhere on screen with persistent placement and position lock. Right-click to switch between **Micro (Ring Only, 56×56)**, **Compact (Pill)**, and **Expanded (Dial)**.
-- **Quick Tasks, Tags & Apple Reminders**: Log what you're working on inline with `#Coding`, `#Design`, `#Writing`, `#Study`, `#Planning` tags, or link active Apple Reminders tasks via EventKit with post-session completion prompts.
-- **Apple Calendar & Shortcuts (`AppIntents`)**: Optional automatic time-block logging to Apple Calendar, native Siri/Shortcuts actions, `focusbar://` URL scheme (`start`, `pause`, `toggle`, `skip`, `reset`), and global hotkeys (`⌃⌥⌘S`, `⌃⌥⌘R`, `⌃⌥⌘N`).
-- **Offline Ambient Soundscapes & Custom Chimes**: Synthesized **Brown Noise**, **Soft Rain**, and **Swiss Tick** via `AVAudioEngine` (zero audio files or network calls) plus customizable Focus/Break completion chimes.
-- **Focus Protection**: Optional full-screen Liquid Glass break overlay, away/idle detection trim prompt (`CGEventSource`), and distracting-app activation nudges.
-- **Analytics, Heatmap & Data Portability**: Today / Week / Month / Year / All-Time stats, 16-week contribution heatmap, manual session logging & history management, CSV & JSON export, deduplicated JSON restore, and in-app GitHub Releases update checker.
+- **Quick Tasks, Tags, Projects & Apple Reminders**: Log what you're working on inline with custom **Projects** (weekly goals & color badges), `#Coding`, `#Design`, `#Writing`, `#Study`, `#Planning` tags, or link active Apple Reminders tasks via EventKit with post-session completion prompts.
+- **Apple Calendar, Shortcuts & Focus Filters (`AppIntents`)**: Optional automatic time-block logging to Apple Calendar, upcoming meeting warnings with auto-fit focus durations, native Siri/Shortcuts & macOS Focus Filters, `focusbar://` URL scheme (`start`, `pause`, `toggle`, `skip`, `reset`), and customizable global hotkeys (`⌃⌥⌘S`, `⌃⌥⌘R`, `⌃⌥⌘N`).
+- **Offline 8-Layer Soundscape Mixer & Custom Chimes**: Synthesized **Brown Noise**, **Pink Noise**, **White Noise**, **Soft Rain**, **Gentle Wind**, **Fireplace Crackle**, **Binaural 40Hz Focus**, and **Swiss Tick** via `AVAudioEngine` (zero audio files or network calls), plus custom audio chimes.
+- **Focus Protection**: Multi-monitor full-screen Liquid Glass break overlay with Soft / Friction / Hardcore strictness, active-call & screen-share suppression, 4-4-4-4 breathing cue, away/idle detection trim prompt (`CGEventSource`), and distracting-app Focus Shield / auto-hide nudges.
+- **Analytics, Focus Score, Heatmap & Data Portability**: Today / Week / Month / Year / All-Time stats, Focus Score, project/task breakdowns, 16-week contribution heatmap, manual session logging & history management, CSV / Markdown / JSON export, deduplicated JSON restore, and in-app GitHub Releases update checker (Direct download).
 - **100% Free & Private**: Zero subscriptions, zero telemetry, sandboxed SwiftData storage.
 
 ---
@@ -135,10 +135,16 @@ make archive
 # Export for App Store Connect distribution
 make export-appstore
 
-# Run unit tests
+# Run unit tests + headless offscreen UI tests
 make test
 
-# Run UI tests
+# Run strict SwiftLint check
+make lint
+
+# Run headless offscreen UI verification
+make ui-test-headless
+
+# Run foreground XCUITest UI tests (hijacks focus)
 make ui-test
 
 # Build and launch locally
@@ -155,7 +161,7 @@ make clean
 
 ## Release Process
 
-Push a semver version tag (`v2.0.3`) to trigger the GitHub Actions release workflow:
+Push a semver version tag (`v3.0.1`) to trigger the GitHub Actions release workflow:
 1. Runs full test suite (`FocusBarTests`).
 2. Builds universal binary (`arm64` + `x86_64`).
 3. Signs binary with Apple Developer certificate and Hardened Runtime.

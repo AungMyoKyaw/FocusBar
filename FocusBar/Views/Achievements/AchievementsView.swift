@@ -5,10 +5,14 @@ struct AchievementsView: View {
     @Query private var unlockedAchievements: [Achievement]
     @State private var filter: Filter = .all
 
-    private enum Filter: String, CaseIterable {
+    enum Filter: String, CaseIterable {
         case all = "All"
         case unlocked = "Unlocked"
         case locked = "Locked"
+    }
+
+    init(initialFilter: Filter = .all) {
+        _filter = State(initialValue: initialFilter)
     }
 
     private static let categoryOrder = [

@@ -6,8 +6,13 @@ struct StatsView: View {
     @State private var viewModel: StatsViewModel
     @State private var showingManualEntry = false
 
-    init(defaults: UserDefaults = .standard) {
-        _viewModel = State(initialValue: StatsViewModel(defaults: defaults))
+    init(
+        defaults: UserDefaults = .standard,
+        initialTimeRange: StatsViewModel.TimeRange = .weekly
+    ) {
+        let vm = StatsViewModel(defaults: defaults)
+        vm.timeRange = initialTimeRange
+        _viewModel = State(initialValue: vm)
     }
 
     private var peakHourSummary: String? {

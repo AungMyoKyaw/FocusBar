@@ -36,12 +36,12 @@ file_length:
   error: 1200
 
 type_body_length:
-  warning: 750
-  error: 900
+  warning: 700
+  error: 850
 
 function_body_length:
-  warning: 140
-  error: 180
+  warning: 130
+  error: 160
 
 cyclomatic_complexity:
   warning: 24

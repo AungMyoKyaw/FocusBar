@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct XPProgressView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let currentXP: Int
     var xpForNextLevel: Int = 250
     let currentLevel: Int
@@ -52,6 +53,7 @@ struct XPProgressView: View {
                         Capsule()
                             .fill(accent)
                             .frame(width: min(geo.size.width, max(4, geo.size.width * clamped)))
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: clamped)
                     }
                 }
             }

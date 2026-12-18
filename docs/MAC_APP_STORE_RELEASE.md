@@ -5,12 +5,12 @@
 The codebase and Xcode project have been prepared for Mac App Store submission:
 
 - **External Updater Stripped for App Store (`-DMAC_APP_STORE`)**: `Makefile` `archive` / `export-appstore` passes `-DMAC_APP_STORE`, compiling out `UpdateCheckService` and the "Check for Updates" UI in `SettingsView` / `SettingsViewModel` (required by App Review Guideline 2.4.5(vii)). Direct/GitHub `make release` builds retain update checking.
-- **App Store Entitlements (`FocusBar/FocusBar-AppStore.entitlements`)**: App Sandbox, User-Selected Files (read/write), Calendars, and Reminders. `com.apple.security.network.client` is omitted in App Store builds since no network requests are made.
+- **App Store Entitlements (`FocusBar/FocusBar-AppStore.entitlements`)**: App Sandbox, User-Selected Files (read/write), and Calendars (`com.apple.security.personal-information.calendars`, which covers EventKit access on macOS). `com.apple.security.network.client` and AppleEvents exceptions are omitted in App Store builds.
 - **Privacy Manifest (`FocusBar/PrivacyInfo.xcprivacy`)**: Declares `NSPrivacyAccessedAPICategoryUserDefaults` (`CA92.1`), `NSPrivacyTracking = false`, and `NSPrivacyCollectedDataTypes = []`.
 - **Export Compliance (`Info.plist` build settings)**: `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO` and `INFOPLIST_KEY_NSHumanReadableCopyright` set in `FocusBar.xcodeproj/project.pbxproj`.
 - **Category & Usage Descriptions**: `public.app-category.productivity`, `LSUIElement = YES`, and EventKit usage descriptions (`NSCalendars*`, `NSReminders*`) configured.
 - **Privacy Policy & Support**: `docs/privacy.html` (published at `https://aungmyokyaw.github.io/FocusBar/privacy.html` once pushed).
-- **App Store Screenshots**: `docs/appstore-screenshots/` (`2880x1800` opaque 16:10 PNGs, no alpha channel).
+- **App Store Screenshots**: `docs/appstore/screenshots/` (`2880x1800` opaque 16:10 PNGs, no alpha channel).
 
 ---
 
@@ -103,6 +103,6 @@ Optional (only if you prefer local certificate signing over Xcode Cloud Managed 
 
 ### Triggering a Release
 
-- **Automatic**: Push a version tag (`git tag v2.0.4 && git push origin v2.0.4`).
+- **Automatic**: Push a version tag (`git tag v3.0.1 && git push origin v3.0.1`).
 - **Manual**: Run **Actions → Mac App Store Release → Run workflow** (supports optional `marketing_version`, `build_number`, and `upload_to_app_store_connect` inputs).
 

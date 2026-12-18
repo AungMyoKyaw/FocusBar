@@ -223,6 +223,7 @@ final class FloatingTimerPanelController {
 }
 
 struct FloatingTimerView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State var timerViewModel: TimerViewModel
     let widgetSize: FloatingWidgetSize
     let isLocked: Bool
@@ -326,6 +327,7 @@ struct FloatingTimerView: View {
                     .trim(from: 0, to: progress)
                     .stroke(accent, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion ? nil : .linear(duration: 0.25), value: progress)
                     .padding(4)
 
                 if isHovered || isIdle {
@@ -363,6 +365,7 @@ struct FloatingTimerView: View {
                     .trim(from: 0, to: timerViewModel.timerState == .idle ? 0 : timerViewModel.sessionProgress)
                     .stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion ? nil : .linear(duration: 0.25), value: timerViewModel.sessionProgress)
                 Circle()
                     .fill(accent)
                     .frame(width: 6, height: 6)
@@ -477,6 +480,7 @@ struct FloatingTimerView: View {
                     .trim(from: 0, to: progress)
                     .stroke(accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion ? nil : .linear(duration: 0.25), value: progress)
 
                 Text(timeText)
                     .font(.system(size: 24, weight: .semibold, design: .rounded))
