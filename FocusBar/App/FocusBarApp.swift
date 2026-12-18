@@ -203,8 +203,9 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private func handleURL(_ url: URL) {
-        guard url.scheme?.lowercased() == "focusbar" else { return }
+    func handleURL(_ url: URL, timerViewModel overrideVM: TimerViewModel? = nil) {
+        let targetVM = overrideVM ?? timerViewModel
+        guard let targetVM, url.scheme?.lowercased() == "focusbar" else { return }
         let action = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let queryItems = components?.queryItems ?? []
@@ -214,25 +215,25 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             if let task = queryItems.first(where: { $0.name == "task" })?.value {
                 let sanitized = String(task.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
                 if !sanitized.isEmpty {
-                    timerViewModel.quickTaskTitle = sanitized
+                    targetVM.quickTaskTitle = sanitized
                 }
             }
             if let minsStr = queryItems.first(where: { $0.name == "minutes" })?.value,
                let mins = Int(minsStr) {
                 let clamped = min(max(mins, 1), 180)
-                timerViewModel.selectSessionType(.pomodoro)
-                timerViewModel.startFocus(duration: clamped)
+                targetVM.selectSessionType(.pomodoro)
+                targetVM.startFocus(duration: clamped)
             } else {
-                timerViewModel.startFocus()
+                targetVM.startFocus()
             }
         case "pause":
-            timerViewModel.pause()
+            targetVM.pause()
         case "toggle":
-            timerViewModel.togglePauseResume()
+            targetVM.togglePauseResume()
         case "skip":
-            timerViewModel.skip()
+            targetVM.skip()
         case "reset":
-            timerViewModel.reset()
+            targetVM.reset()
         default:
             break
         }

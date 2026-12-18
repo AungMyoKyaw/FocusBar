@@ -259,4 +259,49 @@ final class FocusBarPolishRegressionTests: XCTestCase {
         XCTAssertEqual(restoredProjects.first?.name, "Polish Pass")
         XCTAssertEqual(restoredProjects.first?.weeklyGoalMinutes, 480)
     }
+
+    func testURLSchemeRoutingAndBoundaryClamping() throws {
+        let delegate = FocusBarAppDelegate()
+        let vm = TimerViewModel(
+            timerService: TimerService(defaults: defaults, debounceInterval: 0),
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+
+        let longTask = String(repeating: "X", count: 350)
+        let startHighURL = try XCTUnwrap(URL(string: "focusbar://start?minutes=9999&task=\(longTask)"))
+        delegate.handleURL(startHighURL, timerViewModel: vm)
+        XCTAssertEqual(vm.timerState, .running)
+        XCTAssertEqual(vm.timerService.totalDurationSeconds, 180 * 60)
+        XCTAssertEqual(vm.quickTaskTitle.count, 200)
+
+        let pauseURL = try XCTUnwrap(URL(string: "focusbar://pause"))
+        delegate.handleURL(pauseURL, timerViewModel: vm)
+        XCTAssertEqual(vm.timerState, .paused)
+
+        let toggleURL = try XCTUnwrap(URL(string: "focusbar://toggle"))
+        delegate.handleURL(toggleURL, timerViewModel: vm)
+        XCTAssertEqual(vm.timerState, .running)
+
+        let skipURL = try XCTUnwrap(URL(string: "focusbar://skip"))
+        delegate.handleURL(skipURL, timerViewModel: vm)
+        XCTAssertEqual(vm.timerState, .idle)
+        XCTAssertEqual(vm.currentSessionType, .shortBreak)
+
+        let startLowURL = try XCTUnwrap(URL(string: "focusbar://start?minutes=-5"))
+        delegate.handleURL(startLowURL, timerViewModel: vm)
+        XCTAssertEqual(vm.timerState, .running)
+        XCTAssertEqual(vm.currentSessionType, .pomodoro)
+        XCTAssertEqual(vm.timerService.totalDurationSeconds, 60)
+
+        let unknownURL = try XCTUnwrap(URL(string: "focusbar://nonexistent"))
+        delegate.handleURL(unknownURL, timerViewModel: vm)
+        XCTAssertEqual(vm.timerState, .running)
+
+        let resetURL = try XCTUnwrap(URL(string: "focusbar://reset"))
+        delegate.handleURL(resetURL, timerViewModel: vm)
+        XCTAssertEqual(vm.timerState, .idle)
+    }
 }

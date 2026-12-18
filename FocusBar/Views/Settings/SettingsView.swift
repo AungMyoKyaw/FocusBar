@@ -10,7 +10,7 @@ struct SettingsView: View {
     @State private var newPresetName: String = ""
     @State private var dataError: AppError?
     @State private var dataStatusMessage: String?
-    private enum SettingsTab: String, CaseIterable, Identifiable {
+    enum SettingsTab: String, CaseIterable, Identifiable {
         case timer = "Timer"
         case audio = "Audio"
         case integrations = "Integrations"
@@ -39,9 +39,14 @@ struct SettingsView: View {
     private let exportService: ExportService
     private let fallbackSoundService = SoundService()
 
-    init(timerViewModel: TimerViewModel? = nil, defaults: UserDefaults = .standard) {
+    init(
+        timerViewModel: TimerViewModel? = nil,
+        defaults: UserDefaults = .standard,
+        initialTab: SettingsTab = .timer
+    ) {
         self.timerViewModel = timerViewModel
         _viewModel = State(initialValue: SettingsViewModel(defaults: defaults))
+        _selectedTab = State(initialValue: initialTab)
         self.exportService = ExportService(defaults: defaults)
     }
 
