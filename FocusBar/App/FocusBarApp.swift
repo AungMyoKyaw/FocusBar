@@ -206,12 +206,15 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
     func handleURL(_ url: URL, timerViewModel overrideVM: TimerViewModel? = nil) {
         let targetVM = overrideVM ?? timerViewModel
         guard let targetVM, url.scheme?.lowercased() == "focusbar" else { return }
-        let action = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
+        let rawHost = url.host?.isEmpty == false ? url.host : nil
+        let trimmedPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let action = (rawHost ?? trimmedPath).lowercased()
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let queryItems = components?.queryItems ?? []
 
         switch action {
         case "start":
+            guard targetVM.timerState != .running else { return }
             if let task = queryItems.first(where: { $0.name == "task" })?.value {
                 let sanitized = String(task.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
                 if !sanitized.isEmpty {

@@ -94,7 +94,7 @@ All macOS workflows (`build.yml`, `release.yml`, `appstore-release.yml`) run on 
 | Secret | Description |
 | :--- | :--- |
 | `APP_STORE_CONNECT_API_KEY_BASE64` | Base64-encoded App Store Connect API `.p8` key (`base64 -i ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8 \| tr -d '\n'`) |
-| `APP_STORE_CONNECT_API_KEY_ID` | 10-character Key ID (e.g., `LSYC92GX5B`) |
+| `APP_STORE_CONNECT_API_KEY_ID` | 10-character Key ID (e.g., `<YOUR_KEY_ID>`) |
 | `APP_STORE_CONNECT_API_ISSUER_ID` | Issuer UUID from App Store Connect → Users and Access → Integrations → App Store Connect API |
 
 Optional (only if you prefer local certificate signing over Xcode Cloud Managed Signing):

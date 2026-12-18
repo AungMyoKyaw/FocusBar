@@ -40,6 +40,11 @@ if [ "${CI_XCODEBUILD_ACTION:-}" = "archive" ] && [ -n "${CI_ARCHIVE_PATH:-}" ];
     exit 1
   fi
 
+  if echo "$ENTITLEMENTS" | grep -q "com.apple.security.temporary-exception.apple-events"; then
+    echo "ERROR: com.apple.security.temporary-exception.apple-events must not be present in App Store archive!"
+    exit 1
+  fi
+
   if echo "$ENTITLEMENTS" | grep -q "com.apple.security.get-task-allow"; then
     echo "ERROR: com.apple.security.get-task-allow must not be present in Release archive!"
     exit 1

@@ -232,17 +232,24 @@ struct SettingsView: View {
         guard response == .OK, let srcURL = panel.url else { return }
 
         let fileManager = FileManager.default
-        if let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-            let chimesDir = appSupport.appendingPathComponent("FocusBar/CustomChimes", isDirectory: true)
-            try? fileManager.createDirectory(at: chimesDir, withIntermediateDirectories: true)
-            let dest = chimesDir.appendingPathComponent(srcURL.lastPathComponent)
-            try? fileManager.removeItem(at: dest)
-            if (try? fileManager.copyItem(at: srcURL, to: dest)) != nil {
-                assignChimePath(dest.path, forFocus: forFocus)
-                return
-            }
+        guard let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            dataError = .dataError("Could not locate Application Support directory for custom chimes.")
+            return
         }
-        assignChimePath(srcURL.path, forFocus: forFocus)
+        let chimesDir = appSupport.appendingPathComponent("FocusBar/CustomChimes", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: chimesDir, withIntermediateDirectories: true)
+            let dest = chimesDir.appendingPathComponent(srcURL.lastPathComponent)
+            if srcURL.standardizedFileURL != dest.standardizedFileURL {
+                if fileManager.fileExists(atPath: dest.path) {
+                    try fileManager.removeItem(at: dest)
+                }
+                try fileManager.copyItem(at: srcURL, to: dest)
+            }
+            assignChimePath(dest.path, forFocus: forFocus)
+        } catch {
+            dataError = .dataError("Failed to import custom chime: \(error.localizedDescription)")
+        }
     }
 
     private func assignChimePath(_ path: String, forFocus: Bool) {

@@ -303,5 +303,74 @@ final class FocusBarPolishRegressionTests: XCTestCase {
         let resetURL = try XCTUnwrap(URL(string: "focusbar://reset"))
         delegate.handleURL(resetURL, timerViewModel: vm)
         XCTAssertEqual(vm.timerState, .idle)
+
+        let tripleSlashURL = try XCTUnwrap(URL(string: "focusbar:///start?minutes=12&task=TripleSlash"))
+        delegate.handleURL(tripleSlashURL, timerViewModel: vm)
+        XCTAssertEqual(vm.timerState, .running)
+        XCTAssertEqual(vm.quickTaskTitle, "TripleSlash")
+        vm.stopCycle()
+    }
+
+    func testExportSanitizesCSVFormulasAndMarkdownTables() {
+        let session = Session(
+            startTime: Date(),
+            duration: 1500,
+            type: .pomodoro,
+            completed: true,
+            taskTitle: "=CMD('calc')\r\nline2",
+            tag: "+tag|pipe",
+            notes: "@SUM(A1:A2)",
+            projectName: "Proj|A\nLine"
+        )
+        let exportService = ExportService(defaults: defaults)
+        let csv = exportService.encodeCSV(sessions: [session])
+        XCTAssertTrue(csv.contains("\"'=CMD('calc')"))
+        XCTAssertTrue(csv.contains("'+tag|pipe"))
+        XCTAssertTrue(csv.contains("'@SUM(A1:A2)"))
+
+        let md = exportService.encodeMarkdown(sessions: [session], dailyStats: [])
+        XCTAssertFalse(md.contains("Proj|A"))
+        XCTAssertTrue(md.contains("Proj/A Line"))
+    }
+
+    func testImportClampsOverflowPreferencesAndRejectsUnknownAchievements() throws {
+        let payload = ExportData(
+            exportDate: ISO8601DateFormatter().string(from: Date()),
+            sessions: [
+                SessionExport(
+                    session: Session(
+                        startTime: Date(),
+                        duration: 999_999_999,
+                        type: .pomodoro,
+                        completed: true,
+                        xpEarned: 999_999_999,
+                        taskTitle: "Overflow"
+                    )
+                )
+            ],
+            achievements: [
+                AchievementExport(achievement: Achievement(type: "nonexistent_badge")),
+                AchievementExport(achievement: Achievement(type: "first_focus"))
+            ],
+            dailyStats: [],
+            projects: nil,
+            preferences: [
+                UserDefaultsKeys.pomodoroDuration: "999999999999999",
+                UserDefaultsKeys.currentLevel: "999",
+                UserDefaultsKeys.dailyGoal: "-10"
+            ]
+        )
+
+        let container = makeInMemoryContainer()
+        let context = container.mainContext
+        let summary = try ExportService(defaults: defaults).applyImport(payload, modelContext: context)
+
+        XCTAssertEqual(summary.achievementsImported, 1)
+        let sessions = try context.fetch(FetchDescriptor<Session>())
+        XCTAssertEqual(sessions.first?.duration, 86_400)
+        XCTAssertEqual(sessions.first?.xpEarned, 100_000)
+        XCTAssertEqual(defaults.integer(forKey: UserDefaultsKeys.pomodoroDuration), 180)
+        XCTAssertEqual(defaults.integer(forKey: UserDefaultsKeys.currentLevel), 30)
+        XCTAssertEqual(defaults.integer(forKey: UserDefaultsKeys.dailyGoal), 1)
     }
 }

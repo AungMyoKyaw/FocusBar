@@ -84,11 +84,29 @@ final class ExportService {
         return panel.runModal()
     }
 
+    private static let csvFormulaScalars = CharacterSet(charactersIn: "=+-@\t\r\n")
+    private static let csvQuoteScalars = CharacterSet(charactersIn: ",\"\r\n")
+
     private func csvEscape(_ value: String) -> String {
-        if value.contains(",") || value.contains("\"") || value.contains("\n") {
-            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        let neutralized: String
+        if let first = value.unicodeScalars.first, Self.csvFormulaScalars.contains(first) {
+            neutralized = "'" + value
+        } else {
+            neutralized = value
         }
-        return value
+        if neutralized.rangeOfCharacter(from: Self.csvQuoteScalars) != nil {
+            return "\"" + neutralized.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return neutralized
+    }
+
+    private func markdownTableEscape(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "|", with: "/")
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "`", with: "'")
     }
 
     func exportAll(
@@ -156,7 +174,7 @@ final class ExportService {
             lines.append("| Project / Tag | Focus Time |")
             lines.append("| :--- | ---: |")
             for (name, mins) in byProject.sorted(by: { $0.value > $1.value }) {
-                lines.append("| \(name) | \(mins) min |")
+                lines.append("| \(markdownTableEscape(name)) | \(mins) min |")
             }
             lines.append("")
         }
@@ -167,8 +185,8 @@ final class ExportService {
             lines.append("| Date | Task | Project | Duration |")
             lines.append("| :--- | :--- | :--- | ---: |")
             for session in completedPomodoros.sorted(by: { $0.startTime > $1.startTime }).prefix(50) {
-                let task = session.displayTaskTitle.replacingOccurrences(of: "|", with: "/")
-                let proj = (session.projectName ?? "—").replacingOccurrences(of: "|", with: "/")
+                let task = markdownTableEscape(session.displayTaskTitle)
+                let proj = markdownTableEscape(session.projectName ?? "—")
                 lines.append("| \(df.string(from: session.startTime)) | \(task) | \(proj) | \(max(1, session.duration / 60))m |")
             }
         }
@@ -229,7 +247,16 @@ final class ExportService {
         let response = await presentModalPanel(panel)
         guard response == .OK, let url = panel.url else { return nil }
 
+        let maxImportBytes = 50 * 1024 * 1024
+        if let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+           fileSize > maxImportBytes {
+            throw AppError.dataError("Backup file exceeds the 50 MB import limit.")
+        }
+
         let data = try Data(contentsOf: url)
+        guard data.count <= maxImportBytes else {
+            throw AppError.dataError("Backup file exceeds the 50 MB import limit.")
+        }
         let exportData = try decodeExportData(data)
         return try applyImport(exportData, modelContext: modelContext)
     }
@@ -257,9 +284,9 @@ final class ExportService {
             let project = Project(
                 id: parsedID,
                 name: String(item.name.prefix(120)),
-                colorHex: item.colorHex,
-                symbolName: item.symbolName,
-                weeklyGoalMinutes: max(1, item.weeklyGoalMinutes),
+                colorHex: String(item.colorHex.prefix(16)),
+                symbolName: String(item.symbolName.prefix(64)),
+                weeklyGoalMinutes: min(max(item.weeklyGoalMinutes, 1), 10_080),
                 isArchived: item.isArchived,
                 createdAt: createdAt
             )
@@ -274,18 +301,18 @@ final class ExportService {
             let sessionType = SessionType(rawValue: item.type) ?? .pomodoro
             let session = Session(
                 startTime: start,
-                duration: max(0, item.duration),
+                duration: min(max(item.duration, 0), 86_400),
                 type: sessionType,
                 completed: item.completed,
                 reminderId: nil,
-                reminderTitle: item.reminderTitle,
-                xpEarned: max(0, item.xpEarned),
-                taskTitle: item.taskTitle,
-                tag: item.tag,
-                notes: item.notes,
-                overtimeSeconds: max(0, item.overtimeSeconds ?? 0),
+                reminderTitle: item.reminderTitle.map { String($0.prefix(200)) },
+                xpEarned: min(max(item.xpEarned, 0), 100_000),
+                taskTitle: item.taskTitle.map { String($0.prefix(200)) },
+                tag: item.tag.map { String($0.prefix(64)) },
+                notes: item.notes.map { String($0.prefix(2_000)) },
+                overtimeSeconds: min(max(item.overtimeSeconds ?? 0, 0), 86_400),
                 projectId: item.projectId.flatMap(UUID.init(uuidString:)),
-                projectName: item.projectName
+                projectName: item.projectName.map { String($0.prefix(120)) }
             )
             session.id = parsedID
             session.endTime = item.endTime.flatMap { iso.date(from: $0) }
@@ -293,9 +320,11 @@ final class ExportService {
             sessionsAdded += 1
         }
 
+        let validAchievementIDs = Set(Constants.achievements.map(\.id))
         var achievementsAdded = 0
         for item in exportData.achievements {
-            guard !existingAchievementTypes.contains(item.type) else { continue }
+            guard validAchievementIDs.contains(item.type),
+                  !existingAchievementTypes.contains(item.type) else { continue }
             let unlocked = iso.date(from: item.unlockedAt) ?? Date()
             let achievement = Achievement(type: item.type, unlockedAt: unlocked)
             modelContext.insert(achievement)
@@ -306,13 +335,13 @@ final class ExportService {
         for item in exportData.dailyStats {
             guard !existingStatDays.contains(item.date) else { continue }
             let date = dayFmt.date(from: item.date) ?? Date()
-            let completed = max(0, item.pomodorosCompleted)
+            let completed = min(max(item.pomodorosCompleted, 0), 200)
             let stats = DailyStats(
                 date: date,
                 pomodorosCompleted: completed,
-                totalFocusMinutes: max(0, item.totalFocusMinutes),
+                totalFocusMinutes: min(max(item.totalFocusMinutes, 0), 1_440),
                 streakMaintained: item.streakMaintained ?? (completed > 0),
-                xpEarned: max(0, item.xpEarned)
+                xpEarned: min(max(item.xpEarned, 0), 1_000_000)
             )
             modelContext.insert(stats)
             statsAdded += 1
@@ -320,19 +349,20 @@ final class ExportService {
 
         try modelContext.save()
 
-        let intKeys = [
-            UserDefaultsKeys.pomodoroDuration,
-            UserDefaultsKeys.shortBreakDuration,
-            UserDefaultsKeys.longBreakDuration,
-            UserDefaultsKeys.sessionsUntilLongBreak,
-            UserDefaultsKeys.dailyGoal,
-            UserDefaultsKeys.currentXP,
-            UserDefaultsKeys.currentLevel,
-            UserDefaultsKeys.currentStreak,
+        let boundedIntKeys: [(String, ClosedRange<Int>)] = [
+            (UserDefaultsKeys.pomodoroDuration, 1...180),
+            (UserDefaultsKeys.shortBreakDuration, 1...120),
+            (UserDefaultsKeys.longBreakDuration, 1...180),
+            (UserDefaultsKeys.sessionsUntilLongBreak, 1...24),
+            (UserDefaultsKeys.dailyGoal, 1...50),
+            (UserDefaultsKeys.currentXP, 0...10_000_000),
+            (UserDefaultsKeys.currentLevel, 1...30),
+            (UserDefaultsKeys.currentStreak, 0...10_000),
         ]
-        for key in intKeys {
+        for (key, range) in boundedIntKeys {
             if let str = exportData.preferences[key], let val = Int(str) {
-                defaults.set(val, forKey: key)
+                let clamped = min(max(val, range.lowerBound), range.upperBound)
+                defaults.set(clamped, forKey: key)
             }
         }
 
