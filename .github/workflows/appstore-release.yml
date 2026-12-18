@@ -95,6 +95,7 @@ jobs:
             -archivePath .build/FocusBar.xcarchive \
             ARCHS="arm64 x86_64" \
             ONLY_ACTIVE_ARCH=NO \
+            INFOPLIST_FILE=Info-AppStore.plist \
             CODE_SIGN_ENTITLEMENTS=FocusBar/FocusBar-AppStore.entitlements \
             OTHER_SWIFT_FLAGS='$(inherited) -DMAC_APP_STORE' \
             MARKETING_VERSION="${{ steps.version.outputs.version }}" \

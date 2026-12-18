@@ -35,7 +35,7 @@ release:
 
 archive:
 	rm -rf $(ARCHIVE_PATH)
-	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -archivePath $(ARCHIVE_PATH) CODE_SIGN_ENTITLEMENTS=FocusBar/FocusBar-AppStore.entitlements OTHER_SWIFT_FLAGS='$$(inherited) -DMAC_APP_STORE' archive
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -archivePath $(ARCHIVE_PATH) INFOPLIST_FILE=Info-AppStore.plist CODE_SIGN_ENTITLEMENTS=FocusBar/FocusBar-AppStore.entitlements OTHER_SWIFT_FLAGS='$$(inherited) -DMAC_APP_STORE' archive
 
 export-appstore: archive
 	rm -rf $(EXPORT_PATH)

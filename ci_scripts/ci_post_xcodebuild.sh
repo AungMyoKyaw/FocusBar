@@ -51,6 +51,10 @@ if [ "${CI_XCODEBUILD_ACTION:-}" = "archive" ] && [ -n "${CI_ARCHIVE_PATH:-}" ];
   fi
 
   PLIST="$APP_PATH/Contents/Info.plist"
+  if /usr/libexec/PlistBuddy -c "Print :NSAppleEventsUsageDescription" "$PLIST" >/dev/null 2>&1; then
+    echo "ERROR: NSAppleEventsUsageDescription must not be present in App Store archive Info.plist!"
+    exit 1
+  fi
   SHORT_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST" 2>/dev/null || echo "unknown")
   BUILD_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" 2>/dev/null || echo "unknown")
   echo "Verified App Store archive: v${SHORT_VER} (${BUILD_VER})"

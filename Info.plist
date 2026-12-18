@@ -13,5 +13,7 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>FocusBar pauses Apple Music or Spotify automatically when a break begins, if enabled in Settings.</string>
 </dict>
 </plist>

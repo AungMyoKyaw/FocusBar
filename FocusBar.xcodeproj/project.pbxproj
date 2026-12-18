@@ -417,7 +417,6 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSAppleEventsUsageDescription = "FocusBar pauses Apple Music or Spotify automatically when a break begins, if enabled in Settings.";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "FocusBar reads your calendar to show upcoming events and block focus time.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "FocusBar reads your calendar to show upcoming events and block focus time.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Aung Myo Kyaw. All rights reserved.";
@@ -459,7 +458,6 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSAppleEventsUsageDescription = "FocusBar pauses Apple Music or Spotify automatically when a break begins, if enabled in Settings.";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "FocusBar reads your calendar to show upcoming events and block focus time.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "FocusBar reads your calendar to show upcoming events and block focus time.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Aung Myo Kyaw. All rights reserved.";

@@ -68,10 +68,15 @@ from pathlib import Path
 pbx = Path(sys.argv[1])
 text = pbx.read_text(encoding="utf-8")
 
-# 1. Switch entitlements to App Store entitlements
+# 1. Switch entitlements and Info.plist to App Store variants
 text, ent_count = re.subn(
     r"CODE_SIGN_ENTITLEMENTS\s*=\s*FocusBar/FocusBar\.entitlements;",
     "CODE_SIGN_ENTITLEMENTS = FocusBar/FocusBar-AppStore.entitlements;",
+    text,
+)
+text, plist_count = re.subn(
+    r"INFOPLIST_FILE\s*=\s*Info\.plist;",
+    "INFOPLIST_FILE = Info-AppStore.plist;",
     text,
 )
 
@@ -103,6 +108,9 @@ if "-DMAC_APP_STORE" not in settings_body:
     text = text[:match.start(2)] + settings_body + text[match.end(2):]
 
 pbx.write_text(text, encoding="utf-8")
-print(f"Configured App Store archive: entitlements_updated={ent_count}, -DMAC_APP_STORE=enabled")
+print(
+    f"Configured App Store archive: entitlements_updated={ent_count}, "
+    f"infoplist_updated={plist_count}, -DMAC_APP_STORE=enabled"
+)
 PY
 fi
