@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 struct DistractionAppPickerSheet: View {
     @Binding var blockedBundleIDs: String
@@ -85,6 +86,10 @@ struct DistractionAppPickerSheet: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                Button("Browse App...") {
+                    browseForApp()
+                }
+                .buttonStyle(.bordered)
                 Spacer()
                 Button("Done") {
                     dismiss()
@@ -97,6 +102,32 @@ struct DistractionAppPickerSheet: View {
         .frame(width: 440, height: 460)
         .onAppear {
             installedApps = InstalledAppsProvider.loadApps()
+        }
+    }
+
+    private func browseForApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        guard panel.runModal() == .OK else { return }
+
+        let selfBundleID = Bundle.main.bundleIdentifier?.lowercased() ?? ""
+        for url in panel.urls {
+            guard let bundle = Bundle(url: url),
+                  let bundleID = bundle.bundleIdentifier,
+                  !bundleID.isEmpty,
+                  bundleID.lowercased() != selfBundleID else { continue }
+            let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                ?? url.deletingPathExtension().lastPathComponent
+            let info = InstalledAppInfo(bundleID: bundleID, name: name, path: url.path)
+            if !installedApps.contains(where: { $0.bundleID.lowercased() == bundleID.lowercased() }) {
+                installedApps.append(info)
+                installedApps.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            }
+            toggleApp(bundleID, enabled: true)
         }
     }
 

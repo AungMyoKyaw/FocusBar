@@ -2,6 +2,7 @@ import XCTest
 
 final class FocusBarUITestsLaunchTests: XCTestCase {
 
+    // swiftlint:disable:next static_over_final_class
     override class var runsForEachTargetApplicationUIConfiguration: Bool {
         false
     }

@@ -15,7 +15,7 @@ final class BreakOverlayTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         suiteName = "BreakOverlayTests.\(UUID().uuidString)"
-        testDefaults = UserDefaults(suiteName: suiteName)!
+        testDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         testDefaults.set(0, forKey: UserDefaultsKeys.breakOverlayWarningSeconds)
         testDefaults.set(true, forKey: UserDefaultsKeys.breakOverlaySuppressInCalls)
         testDefaults.set(BreakOverlayStrictness.friction.rawValue, forKey: UserDefaultsKeys.breakOverlayStrictness)

@@ -417,6 +417,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "FocusBar pauses Apple Music or Spotify automatically when a break begins, if enabled in Settings.";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "FocusBar reads your calendar to show upcoming events and block focus time.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "FocusBar reads your calendar to show upcoming events and block focus time.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Aung Myo Kyaw. All rights reserved.";
@@ -429,7 +430,6 @@
 				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = aungmyokyaw.com.FocusBar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
@@ -459,6 +459,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "FocusBar pauses Apple Music or Spotify automatically when a break begins, if enabled in Settings.";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "FocusBar reads your calendar to show upcoming events and block focus time.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "FocusBar reads your calendar to show upcoming events and block focus time.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Aung Myo Kyaw. All rights reserved.";
@@ -471,7 +472,6 @@
 				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = aungmyokyaw.com.FocusBar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;

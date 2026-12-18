@@ -72,7 +72,6 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             UserDefaultsKeys.blockedBundleIDs: "",
             UserDefaultsKeys.showEndTimeInMenuBar: false,
             UserDefaultsKeys.menuBarDisplayMode: MenuBarDisplayMode.timerText.rawValue,
-            UserDefaultsKeys.iCloudSyncEnabled: false,
             UserDefaultsKeys.mediaAutoPauseEnabled: false,
             UserDefaultsKeys.calendarMeetingGuardEnabled: true,
             UserDefaultsKeys.breakBreathingGuideEnabled: true,
@@ -213,12 +212,16 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
         switch action {
         case "start":
             if let task = queryItems.first(where: { $0.name == "task" })?.value {
-                timerViewModel.quickTaskTitle = task
+                let sanitized = String(task.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+                if !sanitized.isEmpty {
+                    timerViewModel.quickTaskTitle = sanitized
+                }
             }
             if let minsStr = queryItems.first(where: { $0.name == "minutes" })?.value,
-               let mins = Int(minsStr), mins > 0 {
+               let mins = Int(minsStr) {
+                let clamped = min(max(mins, 1), 180)
                 timerViewModel.selectSessionType(.pomodoro)
-                timerViewModel.startFocus(duration: mins)
+                timerViewModel.startFocus(duration: clamped)
             } else {
                 timerViewModel.startFocus()
             }

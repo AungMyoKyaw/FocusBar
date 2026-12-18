@@ -46,6 +46,7 @@ final class TimerViewModel {
             } else {
                 defaults.removeObject(forKey: UserDefaultsKeys.selectedProjectId)
             }
+            loadSelectedProjectName()
         }
     }
 
@@ -175,7 +176,7 @@ final class TimerViewModel {
         self.autoStartGuardService = autoStartGuardService ?? AutoStartGuardService()
         self.shortcutAutomationService = ShortcutAutomationService(defaults: defaults)
         self.mediaControlService = MediaControlService()
-        self.widgetSnapshotService = WidgetSnapshotService()
+        self.widgetSnapshotService = WidgetSnapshotService(defaults: defaults)
         self.floatingPanelController = FloatingTimerPanelController(defaults: defaults)
         self.breakOverlayController = breakOverlayController ?? BreakOverlayController(defaults: defaults)
         self.quickTaskTitle = defaults.string(forKey: UserDefaultsKeys.quickTaskTitle) ?? ""
@@ -375,6 +376,20 @@ final class TimerViewModel {
         hotkeyService.setEnabled(enabled)
     }
 
+    func reloadFromPersistence() {
+        quickTaskTitle = defaults.string(forKey: UserDefaultsKeys.quickTaskTitle) ?? ""
+        quickTaskTag = defaults.string(forKey: UserDefaultsKeys.quickTaskTag) ?? ""
+        if let rawProj = defaults.string(forKey: UserDefaultsKeys.selectedProjectId) {
+            selectedProjectId = UUID(uuidString: rawProj)
+        } else {
+            selectedProjectId = nil
+        }
+        loadSelectedProjectName()
+        loadDailyPomodoroCount()
+        gamificationViewModel.reloadFromDefaults()
+        publishWidgetSnapshot()
+    }
+
     func onLaunch(registerHotkeys: Bool = true) {
         gamificationViewModel.checkStreakOnLaunch()
         loadDailyPomodoroCount()
@@ -444,140 +459,164 @@ final class TimerViewModel {
             self.notificationService.sendFocusGuardNudge(appName: appName, taskTitle: task)
         }
 
+        timerService.onTick = { [weak self] remaining in
+            guard let self else { return }
+            let boundary = self.isOvertime
+                ? (self.overtimeSeconds > 0 && self.overtimeSeconds % 60 == 0)
+                : (remaining % 60 == 0)
+            if boundary {
+                self.publishWidgetSnapshot()
+                self.refreshUpcomingMeeting()
+            }
+        }
+
         timerService.onOvertimeStart = { [weak self] sessionType in
             guard let self else { return }
             self.playCompletionChime(for: sessionType)
         }
 
         timerService.onSessionComplete = { [weak self] context in
-            guard let self else { return }
-            let sessionType = context.sessionType
-            let duration = context.durationSeconds
+            self?.handleSessionComplete(context)
+        }
+    }
 
-            if sessionType == .pomodoro,
-               self.autoStartGuardService.isGhostAutoStartedFocus(
-                   wasAutoStarted: context.wasAutoStarted,
-                   durationSeconds: duration
-               ) {
-                LoggingService.logInfo("Discarding ghost auto-started focus session (\(duration)s with zero input)", category: .timer)
-                self.breakOverlayController.cancelPending()
-                self.timerService.stopToFocus()
-                self.notificationService.sendAutoFlowPausedWhileAway(reason: "No activity detected during auto-started focus.")
-                self.syncActiveMonitors()
-                return
+    private func handleSessionComplete(_ context: SessionCompletionContext) {
+        let sessionType = context.sessionType
+        let duration = context.durationSeconds
+
+        if sessionType == .pomodoro,
+           autoStartGuardService.isGhostAutoStartedFocus(
+               wasAutoStarted: context.wasAutoStarted,
+               durationSeconds: duration
+           ) {
+            LoggingService.logInfo("Discarding ghost auto-started focus session (\(duration)s with zero input)", category: .timer)
+            breakOverlayController.cancelPending()
+            timerService.stopToFocus()
+            notificationService.sendAutoFlowPausedWhileAway(reason: "No activity detected during auto-started focus.")
+            syncActiveMonitors()
+            return
+        }
+
+        let linkedReminder = remindersViewModel.selectedReminder
+        let endDate = Date()
+        let startDate = endDate.addingTimeInterval(-Double(duration))
+
+        refreshDailyPomodoroCountIfNeeded()
+        if sessionType == .pomodoro {
+            dailyPomodoroCount += 1
+            if let linkedReminder {
+                let minutes = max(1, duration / 60)
+                Task { await self.remindersViewModel.logFocusTime(minutes: minutes) }
+                completedReminderPrompt = linkedReminder
             }
 
-            let linkedReminder = self.remindersViewModel.selectedReminder
-            let endDate = Date()
-            let startDate = endDate.addingTimeInterval(-Double(duration))
-
-            self.refreshDailyPomodoroCountIfNeeded()
-            if sessionType == .pomodoro {
-                self.dailyPomodoroCount += 1
-                if let linkedReminder {
-                    let minutes = max(1, duration / 60)
-                    Task { await self.remindersViewModel.logFocusTime(minutes: minutes) }
-                    self.completedReminderPrompt = linkedReminder
+            if defaults.bool(forKey: UserDefaultsKeys.calendarSyncEnabled) {
+                let calendarName = defaults.string(forKey: UserDefaultsKeys.calendarName) ?? Constants.defaultCalendarName
+                let eventTitle = "FocusBar: \(resolvedSessionTitle ?? "Focus Session")"
+                let notes = quickTaskTag.isEmpty ? nil : "#\(quickTaskTag)"
+                Task {
+                    await self.calendarService.logCompletedSession(
+                        title: eventTitle,
+                        startDate: startDate,
+                        endDate: endDate,
+                        notes: notes,
+                        calendarName: calendarName
+                    )
                 }
-
-                if self.defaults.bool(forKey: UserDefaultsKeys.calendarSyncEnabled) {
-                    let calendarName = self.defaults.string(forKey: UserDefaultsKeys.calendarName) ?? Constants.defaultCalendarName
-                    let eventTitle = "FocusBar: \(self.resolvedSessionTitle ?? "Focus Session")"
-                    let notes = self.quickTaskTag.isEmpty ? nil : "#\(self.quickTaskTag)"
-                    Task {
-                        await self.calendarService.logCompletedSession(
-                            title: eventTitle,
-                            startDate: startDate,
-                            endDate: endDate,
-                            notes: notes,
-                            calendarName: calendarName
-                        )
-                    }
-                }
             }
+        }
 
-            self.recordSession(type: sessionType, duration: duration, overtimeSeconds: context.overtimeSeconds, completed: true)
+        let recordedSession = recordSession(
+            type: sessionType,
+            duration: duration,
+            overtimeSeconds: context.overtimeSeconds,
+            completed: true
+        )
 
-            if let ctx = self.modelContext {
-                self.gamificationViewModel.processSessionComplete(
-                    sessionType: sessionType,
-                    durationSeconds: duration,
-                    dailyPomodoros: self.dailyPomodoroCount,
-                    modelContext: ctx,
-                    notificationService: self.notificationService
-                )
-            }
-
-            self.playCompletionChime(for: sessionType)
-            self.shortcutAutomationService.triggerSessionCompleted()
-            if sessionType == .pomodoro && self.defaults.bool(forKey: UserDefaultsKeys.mediaAutoPauseEnabled) {
-                self.mediaControlService.pauseMediaPlayersIfRunning()
-            }
-            self.publishWidgetSnapshot()
-
-            self.timerService.advanceToNextSession()
-            let nextType = self.timerService.currentSessionType
-
-            self.notificationService.sendSessionComplete(
+        if let ctx = modelContext {
+            let earnedXP = gamificationViewModel.processSessionComplete(
                 sessionType: sessionType,
-                nextSessionType: nextType,
-                includeSystemSound: false
+                durationSeconds: duration,
+                dailyPomodoros: dailyPomodoroCount,
+                modelContext: ctx,
+                notificationService: notificationService
             )
+            if let recordedSession, recordedSession.xpEarned != earnedXP {
+                recordedSession.xpEarned = earnedXP
+                try? ctx.save()
+            }
+        }
 
-            let shouldAutoStart = self.shouldAutoStart(for: nextType)
-            if !shouldAutoStart {
-                if self.breakOverlayController.isOverlayActive {
-                    self.breakOverlayController.showBreakComplete(viewModel: self, autoStartNext: false)
-                }
-                self.syncActiveMonitors()
+        playCompletionChime(for: sessionType)
+        shortcutAutomationService.triggerSessionCompleted()
+        if sessionType == .pomodoro && defaults.bool(forKey: UserDefaultsKeys.mediaAutoPauseEnabled) {
+            mediaControlService.pauseMediaPlayersIfRunning()
+        }
+        publishWidgetSnapshot()
+
+        timerService.advanceToNextSession()
+        let nextType = timerService.currentSessionType
+
+        notificationService.sendSessionComplete(
+            sessionType: sessionType,
+            nextSessionType: nextType,
+            includeSystemSound: false
+        )
+
+        scheduleNextAutoFlowIfEnabled(
+            completedType: sessionType,
+            completedDuration: duration,
+            completedAfterWake: context.completedAfterWake,
+            nextType: nextType
+        )
+        syncActiveMonitors()
+    }
+
+    private func scheduleNextAutoFlowIfEnabled(
+        completedType: SessionType,
+        completedDuration: Int,
+        completedAfterWake: Bool,
+        nextType: SessionType
+    ) {
+        let shouldAutoStart = shouldAutoStart(for: nextType)
+        if !shouldAutoStart {
+            if breakOverlayController.isOverlayActive {
+                breakOverlayController.showBreakComplete(viewModel: self, autoStartNext: false)
+            }
+            return
+        }
+
+        let previousBreakSeconds = completedType == .pomodoro ? 0 : completedDuration
+        guard autoStartGuardService.canAutoStart(
+            nextType: nextType,
+            completedAfterWake: completedAfterWake,
+            previousBreakSeconds: previousBreakSeconds
+        ) else {
+            LoggingService.logInfo("Auto-start paused by AFK guard for \(nextType)", category: .timer)
+            if breakOverlayController.isOverlayActive {
+                breakOverlayController.dismiss()
+            }
+            notificationService.sendAutoFlowPausedWhileAway()
+            return
+        }
+
+        if nextType != .pomodoro {
+            if isBreakOverlayEnabled, breakOverlayController.triggerBreakAfterFocus(viewModel: self) {
                 return
             }
-
-            let previousBreakSeconds = sessionType == .pomodoro ? 0 : duration
-            guard self.autoStartGuardService.canAutoStart(
-                nextType: nextType,
-                completedAfterWake: context.completedAfterWake,
-                previousBreakSeconds: previousBreakSeconds
-            ) else {
-                LoggingService.logInfo("Auto-start paused by AFK guard for \(nextType)", category: .timer)
-                if self.breakOverlayController.isOverlayActive {
-                    self.breakOverlayController.dismiss()
-                }
-                self.notificationService.sendAutoFlowPausedWhileAway()
-                self.syncActiveMonitors()
-                return
-            }
-
-            if nextType != .pomodoro {
-                if self.isBreakOverlayEnabled {
-                    let triggered = self.breakOverlayController.triggerBreakAfterFocus(viewModel: self)
-                    if !triggered {
-                        self.breakOverlayController.triggerTransitionCountdown(
-                            for: nextType,
-                            viewModel: self,
-                            presentOverlayOnComplete: false
-                        )
-                    }
-                } else {
-                    self.breakOverlayController.triggerTransitionCountdown(
-                        for: nextType,
-                        viewModel: self,
-                        presentOverlayOnComplete: false
-                    )
-                }
-            } else {
-                if self.breakOverlayController.isOverlayActive {
-                    self.breakOverlayController.showBreakComplete(viewModel: self, autoStartNext: true)
-                } else {
-                    self.breakOverlayController.triggerTransitionCountdown(
-                        for: .pomodoro,
-                        viewModel: self,
-                        presentOverlayOnComplete: false
-                    )
-                }
-            }
-
-            self.syncActiveMonitors()
+            breakOverlayController.triggerTransitionCountdown(
+                for: nextType,
+                viewModel: self,
+                presentOverlayOnComplete: false
+            )
+        } else if breakOverlayController.isOverlayActive {
+            breakOverlayController.showBreakComplete(viewModel: self, autoStartNext: true)
+        } else {
+            breakOverlayController.triggerTransitionCountdown(
+                for: .pomodoro,
+                viewModel: self,
+                presentOverlayOnComplete: false
+            )
         }
     }
 
@@ -635,8 +674,9 @@ final class TimerViewModel {
         }
     }
 
-    private func recordSession(type: SessionType, duration: Int, overtimeSeconds: Int = 0, completed: Bool) {
-        guard let modelContext else { return }
+    @discardableResult
+    private func recordSession(type: SessionType, duration: Int, overtimeSeconds: Int = 0, completed: Bool) -> Session? {
+        guard let modelContext else { return nil }
         let xp = completed ? gamificationViewModel.gamificationService.calculateXP(
             sessionType: type,
             streakDays: gamificationViewModel.streakService.currentStreak,
@@ -672,6 +712,7 @@ final class TimerViewModel {
             LoggingService.logError(appError, context: "recordSession")
             currentError = appError
         }
+        return session
     }
 
     private func refreshDailyPomodoroCountIfNeeded() {

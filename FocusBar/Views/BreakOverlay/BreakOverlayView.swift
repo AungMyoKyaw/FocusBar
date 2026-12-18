@@ -316,7 +316,7 @@ final class BreakOverlayController {
         countdownTimer = nil
         isOverlayActive = false
 
-        viewModel.timerService.reset()
+        viewModel.timerService.reset(force: true)
         viewModel.syncActiveMonitors()
         viewModel.publishWidgetSnapshot()
 
@@ -325,6 +325,7 @@ final class BreakOverlayController {
             Task { @MainActor [weak self, weak viewModel] in
                 guard let self, let viewModel else { return }
                 guard !viewModel.autoStartGuardService.isScreenLocked else { return }
+                guard viewModel.timerState == .idle, viewModel.currentSessionType != .pomodoro else { return }
                 if viewModel.isBreakOverlayEnabled && !(self.suppressInCalls && self.callSuppression.isCallOrScreenShareActive()) {
                     self.presentFullScreenOverlay(viewModel: viewModel, autoStarted: true)
                 } else {

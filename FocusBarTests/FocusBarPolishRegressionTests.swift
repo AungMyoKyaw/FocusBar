@@ -1,0 +1,262 @@
+import XCTest
+import SwiftData
+@testable import FocusBar
+
+@MainActor
+final class FocusBarPolishRegressionTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suiteName: String!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        suiteName = "FocusBarPolishRegressionTests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+    }
+
+    override func tearDown() async throws {
+        defaults?.removePersistentDomain(forName: suiteName)
+        defaults = nil
+        try await super.tearDown()
+    }
+
+    private func makeInMemoryContainer() -> ModelContainer {
+        FocusBarModelContainerFactory.makeContainer(defaults: defaults, inMemoryOnly: true)
+    }
+
+    func testSameDayDoubleStreakIncrementIsPreventedAndSessionRecordsGoalBonusXP() throws {
+        defaults.set(2, forKey: UserDefaultsKeys.dailyGoal)
+        let container = makeInMemoryContainer()
+        let context = container.mainContext
+
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let timerService = TimerService(defaults: defaults, debounceInterval: 0, clock: { now })
+        let gamificationVM = GamificationViewModel(defaults: defaults)
+        let vm = TimerViewModel(
+            timerService: timerService,
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: gamificationVM,
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+        vm.modelContext = context
+
+        // Complete 1st session
+        vm.startFocus(duration: 1)
+        now = now.addingTimeInterval(60)
+        timerService.tick()
+
+        // Complete 2nd session -> meets dailyGoal (2)
+        vm.selectSessionType(.pomodoro)
+        vm.startFocus(duration: 1)
+        now = now.addingTimeInterval(60)
+        timerService.tick()
+
+        XCTAssertEqual(gamificationVM.currentStreak, 1)
+
+        let sessions = try context.fetch(
+            FetchDescriptor<Session>(sortBy: [SortDescriptor(\.startTime, order: .forward)])
+        )
+        let pomodoros = sessions.filter { $0.type == SessionType.pomodoro.rawValue }
+        XCTAssertEqual(pomodoros.count, 2)
+        XCTAssertEqual(
+            pomodoros.last?.xpEarned,
+            gamificationVM.lastEarnedXP,
+            "Persisted Session.xpEarned must include dailyGoalBonusXP when goal is met."
+        )
+
+        // Calling processSessionComplete again on the same day with dailyPomodoros == dailyGoal
+        // (e.g. after deleting a session or adjusting dailyGoal) must NOT double-increment streak.
+        gamificationVM.processSessionComplete(
+            sessionType: .pomodoro,
+            durationSeconds: 1500,
+            dailyPomodoros: 2,
+            modelContext: context,
+            notificationService: NotificationService(defaults: defaults)
+        )
+        XCTAssertEqual(gamificationVM.currentStreak, 1)
+    }
+
+    func testSnoozeBreakWithinDebounceWindowForcesTimerReset() {
+        defaults.set(0, forKey: UserDefaultsKeys.breakOverlayWarningSeconds)
+        defaults.set(false, forKey: UserDefaultsKeys.breakOverlaySuppressInCalls)
+
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let timerService = TimerService(defaults: defaults, debounceInterval: 0.3, clock: { fixedNow })
+        let controller = BreakOverlayController(defaults: defaults)
+        let vm = TimerViewModel(
+            timerService: timerService,
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            breakOverlayController: controller,
+            defaults: defaults
+        )
+
+        vm.selectSessionType(.shortBreak)
+        controller.presentFullScreenOverlay(viewModel: vm, autoStarted: true)
+        XCTAssertEqual(vm.timerState, .running)
+
+        // Immediately snooze within the 300ms debounce window
+        XCTAssertTrue(controller.snoozeBreak(viewModel: vm))
+        XCTAssertEqual(vm.timerState, .idle, "Snoozing a break must force-reset the active break timer even within 300ms.")
+        controller.cancelPending()
+    }
+
+    func testSelectingProjectIdUpdatesSelectedProjectName() throws {
+        let container = makeInMemoryContainer()
+        let context = container.mainContext
+        let project = Project(name: "Core Focus")
+        context.insert(project)
+        try context.save()
+
+        let vm = TimerViewModel(
+            timerService: TimerService(defaults: defaults, debounceInterval: 0),
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+        vm.modelContext = context
+        vm.selectedProjectId = project.id
+        XCTAssertEqual(vm.selectedProjectName, "Core Focus")
+    }
+
+    func testDailyStatsStreakMaintainedSurvivesExportImport() throws {
+        let container = makeInMemoryContainer()
+        let context = container.mainContext
+        let stats = DailyStats(
+            date: Date(),
+            pomodorosCompleted: 4,
+            totalFocusMinutes: 100,
+            streakMaintained: true,
+            xpEarned: 150
+        )
+        context.insert(stats)
+        try context.save()
+
+        let exportService = ExportService(defaults: defaults)
+        let data = try exportService.encodeExportData(sessions: [], achievements: [], dailyStats: [stats])
+        let decoded = try exportService.decodeExportData(data)
+
+        let restoreContainer = makeInMemoryContainer()
+        let restoreContext = restoreContainer.mainContext
+        _ = try exportService.applyImport(decoded, modelContext: restoreContext)
+
+        let restoredStats = try restoreContext.fetch(FetchDescriptor<DailyStats>())
+        XCTAssertEqual(restoredStats.first?.streakMaintained, true)
+    }
+
+    func testStartFocusIntentClampsExtremeDurationAndTaskLength() async throws {
+        let vm = TimerViewModel(
+            timerService: TimerService(defaults: defaults, debounceInterval: 0),
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+        let previous = FocusBarCommandBridge.shared.timerViewModel
+        FocusBarCommandBridge.shared.timerViewModel = vm
+        defer { FocusBarCommandBridge.shared.timerViewModel = previous }
+
+        let intent = StartFocusIntent()
+        intent.durationMinutes = 9_999
+        intent.task = String(repeating: "A", count: 400)
+        _ = try await intent.perform()
+
+        XCTAssertLessThanOrEqual(vm.timerService.totalDurationSeconds, 180 * 60)
+        XCTAssertLessThanOrEqual(vm.quickTaskTitle.count, 200)
+        vm.stopCycle()
+    }
+
+    func testOnTickUpdatesWidgetSnapshotAtMinuteBoundary() {
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let timerService = TimerService(defaults: defaults, debounceInterval: 0, clock: { now })
+        let vm = TimerViewModel(
+            timerService: timerService,
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+
+        vm.startFocus(duration: 2)
+        now = now.addingTimeInterval(60)
+        timerService.tick()
+
+        let snapshot = WidgetSnapshotService.loadLatest(from: defaults)
+        XCTAssertEqual(snapshot?.formattedTime, "01:00")
+        vm.stopCycle()
+    }
+
+    func testStreakWeeklyFreezeResetsAcrossYearBoundary() {
+        var fakeNow = Date(timeIntervalSince1970: 1_766_361_600) // Dec 22 2025 (ISO Week 52 of 2025)
+        let service = StreakService(defaults: defaults, now: { fakeNow })
+        service.currentStreak = 4
+        service.recordDailyGoalMet()
+        service.checkAndUpdateStreak()
+        XCTAssertEqual(service.streakFreezesRemaining, 1)
+
+        // Consume freeze
+        XCTAssertTrue(service.useStreakFreeze())
+        XCTAssertEqual(service.streakFreezesRemaining, 0)
+
+        // Jump to Dec 21 2026 (same ISO Week 52, next year 2026) with an active streak from yesterday
+        fakeNow = Date(timeIntervalSince1970: 1_797_811_200)
+        defaults.set("2026-12-20", forKey: UserDefaultsKeys.lastStreakDate)
+        service.checkAndUpdateStreak()
+        XCTAssertEqual(
+            service.streakFreezesRemaining,
+            Constants.weeklyStreakFreezes,
+            "Weekly freezes must reset across year boundaries even when weekOfYear matches."
+        )
+    }
+
+    func testExportImportRestoresProjectsAndReloadsTimerViewModelOnReset() throws {
+        let container = makeInMemoryContainer()
+        let context = container.mainContext
+
+        let project = Project(name: "Polish Pass", colorHex: "#3B82F6", weeklyGoalMinutes: 480)
+        context.insert(project)
+        try context.save()
+
+        let vm = TimerViewModel(
+            timerService: TimerService(defaults: defaults, debounceInterval: 0),
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+        vm.modelContext = context
+        vm.quickTaskTitle = "Kill bugs"
+        vm.quickTaskTag = "Coding"
+        vm.selectedProjectId = project.id
+        XCTAssertEqual(vm.selectedProjectName, "Polish Pass")
+
+        let exportService = ExportService(defaults: defaults)
+        let data = try exportService.encodeExportData(
+            sessions: [],
+            achievements: [],
+            dailyStats: [],
+            projects: [project]
+        )
+        let decoded = try exportService.decodeExportData(data)
+
+        // Reset and confirm reloadFromPersistence clears stale VM state
+        try exportService.resetAllData(modelContext: context)
+        vm.reloadFromPersistence()
+        XCTAssertEqual(vm.quickTaskTitle, "")
+        XCTAssertEqual(vm.quickTaskTag, "")
+        XCTAssertNil(vm.selectedProjectId)
+        XCTAssertNil(vm.selectedProjectName)
+
+        // Import into fresh container and verify Project restoration
+        let restoreContainer = makeInMemoryContainer()
+        let restoreContext = restoreContainer.mainContext
+        _ = try exportService.applyImport(decoded, modelContext: restoreContext)
+        let restoredProjects = try restoreContext.fetch(FetchDescriptor<Project>())
+        XCTAssertEqual(restoredProjects.count, 1)
+        XCTAssertEqual(restoredProjects.first?.id, project.id)
+        XCTAssertEqual(restoredProjects.first?.name, "Polish Pass")
+        XCTAssertEqual(restoredProjects.first?.weeklyGoalMinutes, 480)
+    }
+}

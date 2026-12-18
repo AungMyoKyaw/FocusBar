@@ -8,7 +8,7 @@ struct TimerServiceTests {
 
     private func makeIsolatedDefaults() -> (UserDefaults, String) {
         let suiteName = "FocusBarTests.Timer.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         return (defaults, suiteName)
     }
 
@@ -153,14 +153,14 @@ struct StreakServiceTests {
 
     private func makeIsolatedDefaults() -> (UserDefaults, String) {
         let suiteName = "FocusBarTests.Streak.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         return (defaults, suiteName)
     }
 
     private func dateString(daysAgo: Int) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
-        let date = Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date())!
+        let date = Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
         return formatter.string(from: date)
     }
 
@@ -247,8 +247,24 @@ struct StatsViewModelTests {
         let context = container.mainContext
 
         let dayStart = Calendar.current.startOfDay(for: Date())
-        let focus1 = Session(startTime: dayStart.addingTimeInterval(3600), duration: 1500, type: .pomodoro, completed: true, reminderId: "r1", reminderTitle: "Write tests", xpEarned: 25)
-        let focus2 = Session(startTime: dayStart.addingTimeInterval(5400), duration: 1800, type: .pomodoro, completed: true, reminderId: "r1", reminderTitle: "Write tests", xpEarned: 25)
+        let focus1 = Session(
+            startTime: dayStart.addingTimeInterval(3600),
+            duration: 1500,
+            type: .pomodoro,
+            completed: true,
+            reminderId: "r1",
+            reminderTitle: "Write tests",
+            xpEarned: 25
+        )
+        let focus2 = Session(
+            startTime: dayStart.addingTimeInterval(5400),
+            duration: 1800,
+            type: .pomodoro,
+            completed: true,
+            reminderId: "r1",
+            reminderTitle: "Write tests",
+            xpEarned: 25
+        )
         let shortBreak = Session(startTime: dayStart.addingTimeInterval(7200), duration: 300, type: .shortBreak, completed: true, xpEarned: 5)
         let incomplete = Session(startTime: dayStart.addingTimeInterval(7500), duration: 1500, type: .pomodoro, completed: false, xpEarned: 0)
 
@@ -522,12 +538,24 @@ struct V2FeatureTests {
 
     @Test func statusBarLayoutMetricsStayFixedAcrossTicks() {
         // Idle always uses fixed icon length regardless of mode
-        #expect(StatusBarLayoutMetrics.length(displayMode: .timerText, isIdle: true, isOvertime: false, remainingSeconds: 0, showEndTime: true) == StatusBarLayoutMetrics.iconLength)
-        #expect(StatusBarLayoutMetrics.length(displayMode: .icon, isIdle: false, isOvertime: false, remainingSeconds: 1500, showEndTime: true) == StatusBarLayoutMetrics.iconLength)
+        #expect(
+            StatusBarLayoutMetrics.length(displayMode: .timerText, isIdle: true, isOvertime: false, remainingSeconds: 0, showEndTime: true)
+                == StatusBarLayoutMetrics.iconLength
+        )
+        #expect(
+            StatusBarLayoutMetrics.length(displayMode: .icon, isIdle: false, isOvertime: false, remainingSeconds: 1500, showEndTime: true)
+                == StatusBarLayoutMetrics.iconLength
+        )
 
         // Progress bar stays fixed across progress updates
-        #expect(StatusBarLayoutMetrics.length(displayMode: .progressBar, isIdle: false, isOvertime: false, remainingSeconds: 1500, showEndTime: false) == StatusBarLayoutMetrics.progressBarLength)
-        #expect(StatusBarLayoutMetrics.length(displayMode: .progressBar, isIdle: false, isOvertime: false, remainingSeconds: 1, showEndTime: false) == StatusBarLayoutMetrics.progressBarLength)
+        #expect(
+            StatusBarLayoutMetrics.length(displayMode: .progressBar, isIdle: false, isOvertime: false, remainingSeconds: 1500, showEndTime: false)
+                == StatusBarLayoutMetrics.progressBarLength
+        )
+        #expect(
+            StatusBarLayoutMetrics.length(displayMode: .progressBar, isIdle: false, isOvertime: false, remainingSeconds: 1, showEndTime: false)
+                == StatusBarLayoutMetrics.progressBarLength
+        )
 
         // Normal countdown ticks (25:00 -> 24:59 -> 01:01 -> 00:01) keep identical fixed width
         let lengths = [1500, 1499, 61, 1].map {
@@ -536,13 +564,19 @@ struct V2FeatureTests {
         #expect(Set(lengths) == [StatusBarLayoutMetrics.standardTimerLength])
 
         // Overtime or 100+ minute timers use wider fixed bucket
-        #expect(StatusBarLayoutMetrics.length(displayMode: .timerText, isIdle: false, isOvertime: true, remainingSeconds: 0, showEndTime: false) == StatusBarLayoutMetrics.extendedTimerLength)
-        #expect(StatusBarLayoutMetrics.length(displayMode: .timerText, isIdle: false, isOvertime: false, remainingSeconds: 6000, showEndTime: true) == StatusBarLayoutMetrics.extendedEndTimeLength)
+        #expect(
+            StatusBarLayoutMetrics.length(displayMode: .timerText, isIdle: false, isOvertime: true, remainingSeconds: 0, showEndTime: false)
+                == StatusBarLayoutMetrics.extendedTimerLength
+        )
+        #expect(
+            StatusBarLayoutMetrics.length(displayMode: .timerText, isIdle: false, isOvertime: false, remainingSeconds: 6000, showEndTime: true)
+                == StatusBarLayoutMetrics.extendedEndTimeLength
+        )
     }
 
     @Test func estimatedEndDateRemainsStableWhileRunning() {
         let suiteName = "FocusBarTests.EndDate.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let service = TimerService(defaults: defaults, debounceInterval: 0)
@@ -602,7 +636,7 @@ struct ContinuousAutoFlowTests {
 
     private func makeIsolatedDefaults() -> (UserDefaults, String) {
         let suiteName = "FocusBarTests.AutoFlow.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         return (defaults, suiteName)
     }
 
@@ -849,9 +883,6 @@ struct ContinuousAutoFlowTests {
     }
 }
 
-
-
-
 @Suite("V2.1 Stabilization Tests")
 @MainActor
 struct V21StabilizationTests {
@@ -886,7 +917,7 @@ struct V21StabilizationTests {
 
     @Test func distractionGuardSnoozeAndModePersistence() {
         let suite = "V21StabilizationTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let settings = SettingsViewModel(defaults: defaults)
@@ -934,14 +965,13 @@ struct V21StabilizationTests {
     }
 }
 
-
 @Suite("V3.0 Pro Free Features Tests")
 @MainActor
 struct V3ProFeatureTests {
 
     @Test func soundscapeMixRoundTripAndClamping() {
         let suite = "V3ProTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
         defer { defaults.removePersistentDomain(forName: suite) }
 
         var mix = SoundscapeMix()
@@ -961,7 +991,7 @@ struct V3ProFeatureTests {
 
     @Test func hotkeyBindingRoundTripAndDisplayString() {
         let suite = "V3ProTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
         defer { defaults.removePersistentDomain(forName: suite) }
 
         #expect(HotkeyBinding.defaultStartPause.displayString == "⌃⌥⌘S")
@@ -1020,7 +1050,7 @@ struct V3ProFeatureTests {
 
     @Test func widgetSnapshotPublishesAndReadsBack() {
         let suite = "V3WidgetTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let service = WidgetSnapshotService(appGroupIdentifier: suite)

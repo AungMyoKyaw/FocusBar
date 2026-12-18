@@ -80,9 +80,30 @@ final class GlobalHotkeyService {
         let reset = HotkeyBinding.load(forKey: UserDefaultsKeys.hotkeyReset, default: .defaultReset, from: defaults)
         let skip = HotkeyBinding.load(forKey: UserDefaultsKeys.hotkeySkip, default: .defaultSkip, from: defaults)
 
-        RegisterEventHotKey(startPause.keyCode, startPause.carbonModifiers, EventHotKeyID(signature: Self.signature, id: 1), GetApplicationEventTarget(), 0, &startPauseRef)
-        RegisterEventHotKey(reset.keyCode, reset.carbonModifiers, EventHotKeyID(signature: Self.signature, id: 2), GetApplicationEventTarget(), 0, &resetRef)
-        RegisterEventHotKey(skip.keyCode, skip.carbonModifiers, EventHotKeyID(signature: Self.signature, id: 3), GetApplicationEventTarget(), 0, &skipRef)
+        RegisterEventHotKey(
+            startPause.keyCode,
+            startPause.carbonModifiers,
+            EventHotKeyID(signature: Self.signature, id: 1),
+            GetApplicationEventTarget(),
+            0,
+            &startPauseRef
+        )
+        RegisterEventHotKey(
+            reset.keyCode,
+            reset.carbonModifiers,
+            EventHotKeyID(signature: Self.signature, id: 2),
+            GetApplicationEventTarget(),
+            0,
+            &resetRef
+        )
+        RegisterEventHotKey(
+            skip.keyCode,
+            skip.carbonModifiers,
+            EventHotKeyID(signature: Self.signature, id: 3),
+            GetApplicationEventTarget(),
+            0,
+            &skipRef
+        )
 
         isRegistered = true
         LoggingService.logInfo("Global hotkeys registered (\(startPause.displayString) / \(reset.displayString) / \(skip.displayString))", category: .timer)

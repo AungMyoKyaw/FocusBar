@@ -3,7 +3,6 @@ import SwiftData
 
 enum FocusBarModelContainerFactory {
     static let appGroupIdentifier = "group.aungmyokyaw.com.FocusBar"
-    static let cloudKitContainerIdentifier = "iCloud.aungmyokyaw.com.FocusBar"
 
     static var schema: Schema {
         Schema([
@@ -15,50 +14,43 @@ enum FocusBarModelContainerFactory {
     }
 
     static func makeContainer(defaults: UserDefaults = .standard, inMemoryOnly: Bool = false) -> ModelContainer {
+        _ = defaults
         if inMemoryOnly {
             let memConfig = ModelConfiguration(
                 schema: schema,
                 isStoredInMemoryOnly: true,
                 cloudKitDatabase: .none
             )
-            return try! ModelContainer(for: schema, configurations: [memConfig])
+            do {
+                return try ModelContainer(for: schema, configurations: [memConfig])
+            } catch {
+                preconditionFailure("Failed to create in-memory ModelContainer: \(error)")
+            }
         }
-
-        let iCloudEnabled = defaults.bool(forKey: UserDefaultsKeys.iCloudSyncEnabled)
-        let cloudKitDB: ModelConfiguration.CloudKitDatabase = iCloudEnabled
-            ? .private(cloudKitContainerIdentifier)
-            : .none
 
         let primaryConfig = ModelConfiguration(
             schema: schema,
             isStoredInMemoryOnly: false,
-            cloudKitDatabase: cloudKitDB
+            cloudKitDatabase: .none
         )
 
         do {
             return try ModelContainer(for: schema, configurations: [primaryConfig])
         } catch {
             LoggingService.logError(
-                .dataError("Primary ModelContainer creation failed (iCloud=\(iCloudEnabled)): \(error.localizedDescription)"),
+                .dataError("Primary ModelContainer creation failed: \(error.localizedDescription)"),
                 context: "FocusBarModelContainerFactory"
             )
-            // Fallback to local-only store if CloudKit container isn't provisioned
-            if iCloudEnabled {
-                let localConfig = ModelConfiguration(
-                    schema: schema,
-                    isStoredInMemoryOnly: false,
-                    cloudKitDatabase: .none
-                )
-                if let localContainer = try? ModelContainer(for: schema, configurations: [localConfig]) {
-                    return localContainer
-                }
-            }
             let fallbackConfig = ModelConfiguration(
                 schema: schema,
                 isStoredInMemoryOnly: true,
                 cloudKitDatabase: .none
             )
-            return try! ModelContainer(for: schema, configurations: [fallbackConfig])
+            do {
+                return try ModelContainer(for: schema, configurations: [fallbackConfig])
+            } catch {
+                preconditionFailure("Failed to create fallback ModelContainer: \(error)")
+            }
         }
     }
 }

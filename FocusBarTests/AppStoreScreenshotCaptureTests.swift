@@ -12,7 +12,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         suiteName = "AppStoreScreenshotCaptureTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)!
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     }
 
     override func tearDown() async throws {
@@ -43,7 +43,11 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
         defaults.set(1_420, forKey: UserDefaultsKeys.currentXP)
         defaults.set(5, forKey: UserDefaultsKeys.currentLevel)
         defaults.set(12, forKey: UserDefaultsKeys.currentStreak)
-        defaults.set(Date(), forKey: UserDefaultsKeys.lastStreakDate)
+        let streakDayFmt = DateFormatter()
+        streakDayFmt.locale = Locale(identifier: "en_US_POSIX")
+        streakDayFmt.calendar = Calendar(identifier: .gregorian)
+        streakDayFmt.dateFormat = "yyyy-MM-dd"
+        defaults.set(streakDayFmt.string(from: Date()), forKey: UserDefaultsKeys.lastStreakDate)
         defaults.set(1, forKey: UserDefaultsKeys.streakFreezesRemaining)
         defaults.set(4, forKey: UserDefaultsKeys.dailyGoal)
         defaults.set("Ship FocusBar 3.0", forKey: UserDefaultsKeys.quickTaskTitle)

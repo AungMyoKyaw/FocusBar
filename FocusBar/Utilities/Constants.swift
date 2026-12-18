@@ -98,7 +98,13 @@ enum Constants {
 
         AchievementDefinition(id: "night_owl", title: "Night Owl", description: "Complete a session between 12-4 AM", category: "Time Based", xpBonus: 25),
         AchievementDefinition(id: "early_bird", title: "Early Bird", description: "Complete a session between 5-7 AM", category: "Time Based", xpBonus: 25),
-        AchievementDefinition(id: "weekend_warrior", title: "Weekend Warrior", description: "Complete 20 sessions on weekends", category: "Time Based", xpBonus: 100),
+        AchievementDefinition(
+            id: "weekend_warrior",
+            title: "Weekend Warrior",
+            description: "Complete 20 sessions on weekends",
+            category: "Time Based",
+            xpBonus: 100
+        ),
 
         AchievementDefinition(id: "task_master", title: "Task Master", description: "Link 10 sessions to reminders", category: "Task Mastery", xpBonus: 50),
         AchievementDefinition(id: "project_pro", title: "Project Pro", description: "Complete 50 linked sessions", category: "Task Mastery", xpBonus: 150),

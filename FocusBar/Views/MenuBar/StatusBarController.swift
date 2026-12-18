@@ -359,9 +359,11 @@ final class StatusBarController: NSObject {
            hasRenderedOnce,
            modeKey == lastModeKey,
            targetLength == lastLength,
-           let window = button.window,
-           (!window.isVisible || !window.occlusionState.contains(.visible)) {
-            return
+           let window = button.window {
+            let occluded = !window.isVisible || !window.occlusionState.contains(.visible)
+            if occluded {
+                return
+            }
         }
 
         if statusItem.length != targetLength {

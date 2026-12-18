@@ -139,11 +139,13 @@ final class TimerService {
         stopTimer()
     }
 
-    func reset() {
+    func reset(force: Bool = false) {
         let now = clock()
-        guard now.timeIntervalSince(lastStateChangeDate) >= debounceInterval else {
-            LoggingService.logDebug("Rapid input ignored for reset", category: .timer)
-            return
+        if !force {
+            guard now.timeIntervalSince(lastStateChangeDate) >= debounceInterval else {
+                LoggingService.logDebug("Rapid input ignored for reset", category: .timer)
+                return
+            }
         }
         lastStateChangeDate = now
         LoggingService.logInfo("Timer reset for \(currentSessionType)", category: .timer)

@@ -48,12 +48,9 @@ final class GamificationService {
     }
 
     func xpForNextLevel(currentXP: Int) -> Int {
-        for info in Constants.levels {
-            if info.xpRequired > currentXP {
-                return info.xpRequired
-            }
-        }
-        return Constants.levels.last?.xpRequired ?? 0
+        Constants.levels.first(where: { $0.xpRequired > currentXP })?.xpRequired
+            ?? Constants.levels.last?.xpRequired
+            ?? 0
     }
 
     func evaluateAchievements(

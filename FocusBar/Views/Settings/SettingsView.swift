@@ -499,10 +499,12 @@ struct SettingsView: View {
                             let sessions = try modelContext.fetch(FetchDescriptor<Session>())
                             let achievements = try modelContext.fetch(FetchDescriptor<Achievement>())
                             let stats = try modelContext.fetch(FetchDescriptor<DailyStats>())
+                            let projects = try modelContext.fetch(FetchDescriptor<Project>())
                             if let url = try await exportService.exportAll(
                                 sessions: sessions,
                                 achievements: achievements,
-                                dailyStats: stats
+                                dailyStats: stats,
+                                projects: projects
                             ) {
                                 dataStatusMessage = "Exported JSON to \(url.lastPathComponent)"
                             }
@@ -530,19 +532,12 @@ struct SettingsView: View {
                 }
             }
 
-            Section("iCloud Sync (Opt-in)") {
-                Toggle("Sync sessions & projects via private iCloud", isOn: $viewModel.iCloudSyncEnabled)
-                Text("Off by default (zero network calls). Uses your own private Apple iCloud container — zero developer servers or telemetry. Relaunch FocusBar after changing.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             Section("Restore") {
                 Button("Import JSON Backup...") {
                     runDataTask {
                         if let summary = try await exportService.importFromJSON(modelContext: modelContext) {
                             viewModel.reloadFromDefaults()
-                            timerViewModel?.gamificationViewModel.reloadFromDefaults()
+                            timerViewModel?.reloadFromPersistence()
                             dataStatusMessage = "Imported \(summary.sessionsImported) sessions, \(summary.achievementsImported) badges, \(summary.dailyStatsImported) daily records"
                         }
                     }
@@ -562,7 +557,7 @@ struct SettingsView: View {
                         do {
                             try exportService.resetAllData(modelContext: modelContext)
                             viewModel.reloadFromDefaults()
-                            timerViewModel?.gamificationViewModel.reloadFromDefaults()
+                            timerViewModel?.reloadFromPersistence()
                             dataStatusMessage = "All local data has been reset."
                         } catch {
                             dataError = .dataError(error.localizedDescription)

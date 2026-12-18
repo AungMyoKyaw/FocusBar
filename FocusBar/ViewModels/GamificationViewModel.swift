@@ -49,15 +49,16 @@ final class GamificationViewModel {
         return Double(currentXP - currentLevelXP) / Double(nextLevelXP - currentLevelXP)
     }
 
+    @discardableResult
     func processSessionComplete(
         sessionType: SessionType,
         durationSeconds: Int,
         dailyPomodoros: Int,
         modelContext: ModelContext,
         notificationService: NotificationService
-    ) {
+    ) -> Int {
         let dailyGoal = streakService.dailyGoal
-        let dailyGoalJustMet = sessionType == .pomodoro && dailyPomodoros == dailyGoal
+        let dailyGoalJustMet = sessionType == .pomodoro && dailyPomodoros >= dailyGoal && !streakService.hasMetGoalToday
 
         let xpResult = gamificationService.calculateXP(
             sessionType: sessionType,
@@ -93,6 +94,7 @@ final class GamificationViewModel {
             durationSeconds: durationSeconds,
             modelContext: modelContext
         )
+        return xpResult.totalXP
     }
 
     func checkStreakOnLaunch() {

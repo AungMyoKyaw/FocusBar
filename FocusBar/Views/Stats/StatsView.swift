@@ -11,6 +11,7 @@ struct StatsView: View {
     }
 
     private var peakHourSummary: String? {
+        // swiftlint:disable:next empty_count
         guard let peak = viewModel.focusByHour.max(by: { $0.count < $1.count }), peak.count > 0 else {
             return nil
         }

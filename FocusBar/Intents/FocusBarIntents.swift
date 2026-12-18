@@ -35,12 +35,16 @@ struct StartFocusIntent: AppIntent {
         guard let vm = await FocusBarCommandBridge.shared.waitForTimerViewModel() else {
             return .result(dialog: "FocusBar is not ready yet.")
         }
-        if let task, !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            vm.quickTaskTitle = task.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let task {
+            let sanitized = String(task.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+            if !sanitized.isEmpty {
+                vm.quickTaskTitle = sanitized
+            }
         }
+        let clampedDuration = durationMinutes.map { min(max($0, 1), 180) }
         if vm.timerState == .idle {
             vm.selectSessionType(.pomodoro)
-            vm.startFocus(duration: durationMinutes)
+            vm.startFocus(duration: clampedDuration)
         } else if vm.timerState == .paused {
             vm.startFocus()
         }

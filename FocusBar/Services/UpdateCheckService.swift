@@ -23,9 +23,9 @@ final class UpdateCheckService {
         let cleanCurrent = parseSemver(current)
         let count = max(cleanCandidate.count, cleanCurrent.count)
         for idx in 0..<count {
-            let a = idx < cleanCandidate.count ? cleanCandidate[idx] : 0
-            let b = idx < cleanCurrent.count ? cleanCurrent[idx] : 0
-            if a != b { return a > b }
+            let lhs = idx < cleanCandidate.count ? cleanCandidate[idx] : 0
+            let rhs = idx < cleanCurrent.count ? cleanCurrent[idx] : 0
+            if lhs != rhs { return lhs > rhs }
         }
         return false
     }

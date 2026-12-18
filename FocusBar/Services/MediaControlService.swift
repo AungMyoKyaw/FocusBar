@@ -17,14 +17,15 @@ final class MediaControlService {
 
     #if !MAC_APP_STORE
     private func runAppleScript(_ script: String) {
-        Task.detached(priority: .utility) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            process.arguments = ["-e", script]
-            process.standardOutput = Pipe()
-            process.standardError = Pipe()
-            try? process.run()
-            process.waitUntilExit()
+        guard let appleScript = NSAppleScript(source: script) else {
+            LoggingService.logError(.unknown("Failed to compile media pause AppleScript"), context: "MediaControlService")
+            return
+        }
+        var errorInfo: NSDictionary?
+        appleScript.executeAndReturnError(&errorInfo)
+        if let errorInfo {
+            let message = (errorInfo[NSAppleScript.errorMessage] as? String) ?? "\(errorInfo)"
+            LoggingService.logError(.unknown("Media pause AppleEvent failed: \(message)"), context: "MediaControlService")
         }
     }
     #endif

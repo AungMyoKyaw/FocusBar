@@ -12,7 +12,7 @@ final class HeadlessUITests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         suiteName = "HeadlessUITests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)!
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     }
 
     override func tearDown() async throws {
@@ -48,7 +48,10 @@ final class HeadlessUITests: XCTestCase {
         XCTAssertGreaterThan(hostingView.bounds.width, 0)
         XCTAssertGreaterThan(hostingView.bounds.height, 0)
 
-        let rep = hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds)!
+        guard let rep = hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds) else {
+            XCTFail("Failed to allocate bitmap image rep")
+            return NSBitmapImageRep()
+        }
         hostingView.cacheDisplay(in: hostingView.bounds, to: rep)
 
         XCTAssertGreaterThanOrEqual(rep.pixelsWide, Int(size.width))

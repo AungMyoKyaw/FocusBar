@@ -10,7 +10,7 @@ final class FocusBarAuditTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         suiteName = "FocusBarAuditTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)!
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     }
 
     override func tearDown() async throws {
@@ -78,8 +78,8 @@ final class FocusBarAuditTests: XCTestCase {
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy-MM-dd"
 
-        let twoDaysAgo = Calendar.current.date(byAdding: .day, value: -2, to: Date())!
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+        let twoDaysAgo = Calendar.current.date(byAdding: .day, value: -2, to: Date()) ?? Date()
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
 
         let service = StreakService(defaults: defaults)
         defaults.set(Calendar.current.component(.weekOfYear, from: Date()), forKey: UserDefaultsKeys.lastFreezeResetWeek)
@@ -251,6 +251,7 @@ final class FocusBarAuditTests: XCTestCase {
             statsVM.loadStats(modelContext: context)
             XCTAssertEqual(statsVM.totalSessions, 0)
             XCTAssertEqual(statsVM.focusByHour.count, 24)
+            // swiftlint:disable:next empty_count
             XCTAssertTrue(statsVM.focusByHour.allSatisfy { $0.count == 0 })
             XCTAssertTrue(statsVM.taskBreakdown.isEmpty)
             XCTAssertTrue(statsVM.projectBreakdown.isEmpty)
@@ -302,7 +303,7 @@ final class FocusBarAuditTests: XCTestCase {
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy-MM-dd"
 
-        let threeDaysAgo = Calendar.current.date(byAdding: .day, value: -3, to: Date())!
+        let threeDaysAgo = Calendar.current.date(byAdding: .day, value: -3, to: Date()) ?? Date()
         let service = StreakService(defaults: defaults)
         defaults.set(Calendar.current.component(.weekOfYear, from: Date()), forKey: UserDefaultsKeys.lastFreezeResetWeek)
         service.currentStreak = 0
@@ -322,7 +323,7 @@ final class FocusBarAuditTests: XCTestCase {
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy-MM-dd"
 
-        let threeDaysAgo = Calendar.current.date(byAdding: .day, value: -3, to: Date())!
+        let threeDaysAgo = Calendar.current.date(byAdding: .day, value: -3, to: Date()) ?? Date()
         let service = StreakService(defaults: defaults)
         defaults.set(Calendar.current.component(.weekOfYear, from: Date()), forKey: UserDefaultsKeys.lastFreezeResetWeek)
         service.currentStreak = 5

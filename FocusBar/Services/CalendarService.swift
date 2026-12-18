@@ -92,9 +92,10 @@ final class CalendarService {
             .sorted { $0.startDate < $1.startDate }
 
         guard let next = events.first else { return nil }
-        let title = next.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTitle = next.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (trimmedTitle?.isEmpty == false) ? trimmedTitle : nil
         return UpcomingMeeting(
-            title: (title?.isEmpty == false) ? title! : "Upcoming Meeting",
+            title: title ?? "Upcoming Meeting",
             startDate: next.startDate
         )
     }

@@ -138,9 +138,6 @@ final class SettingsViewModel {
     var breakBreathingGuideEnabled: Bool {
         didSet { defaults.set(breakBreathingGuideEnabled, forKey: UserDefaultsKeys.breakBreathingGuideEnabled) }
     }
-    var iCloudSyncEnabled: Bool {
-        didSet { defaults.set(iCloudSyncEnabled, forKey: UserDefaultsKeys.iCloudSyncEnabled) }
-    }
 
     var customPresets: [TimerPreset]
     var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
@@ -200,7 +197,6 @@ final class SettingsViewModel {
         self.mediaAutoPauseEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.mediaAutoPauseEnabled, default: false)
         self.calendarMeetingGuardEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.calendarMeetingGuardEnabled, default: true)
         self.breakBreathingGuideEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.breakBreathingGuideEnabled, default: true)
-        self.iCloudSyncEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.iCloudSyncEnabled, default: false)
         self.customPresets = TimerPreset.loadCustomPresets(from: defaults)
     }
 

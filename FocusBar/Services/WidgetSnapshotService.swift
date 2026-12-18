@@ -17,21 +17,28 @@ struct WidgetTimerSnapshot: Codable, Equatable, Sendable {
 final class WidgetSnapshotService {
     static let snapshotKey = "focusBar.widget.latestSnapshot"
 
-    private let sharedDefaults: UserDefaults?
+    private let defaults: UserDefaults
 
-    init(appGroupIdentifier: String = FocusBarModelContainerFactory.appGroupIdentifier) {
-        self.sharedDefaults = UserDefaults(suiteName: appGroupIdentifier)
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    convenience init(appGroupIdentifier: String) {
+        if appGroupIdentifier == FocusBarModelContainerFactory.appGroupIdentifier {
+            self.init(defaults: .standard)
+        } else {
+            self.init(defaults: UserDefaults(suiteName: appGroupIdentifier) ?? .standard)
+        }
     }
 
     func publish(_ snapshot: WidgetTimerSnapshot) {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        sharedDefaults?.set(data, forKey: Self.snapshotKey)
-        UserDefaults.standard.set(data, forKey: Self.snapshotKey)
+        defaults.set(data, forKey: Self.snapshotKey)
     }
 
-    static func loadLatest(from defaults: UserDefaults? = UserDefaults(suiteName: FocusBarModelContainerFactory.appGroupIdentifier)) -> WidgetTimerSnapshot? {
-        let data = defaults?.data(forKey: snapshotKey) ?? UserDefaults.standard.data(forKey: snapshotKey)
-        guard let data else { return nil }
+    static func loadLatest(from defaults: UserDefaults? = .standard) -> WidgetTimerSnapshot? {
+        let target = defaults ?? .standard
+        guard let data = target.data(forKey: snapshotKey) else { return nil }
         return try? JSONDecoder().decode(WidgetTimerSnapshot.self, from: data)
     }
 }

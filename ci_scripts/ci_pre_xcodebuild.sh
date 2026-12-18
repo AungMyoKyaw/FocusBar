@@ -95,6 +95,11 @@ if "-DMAC_APP_STORE" not in settings_body:
         )
     else:
         settings_body += '\n\t\t\t\tOTHER_SWIFT_FLAGS = (\n\t\t\t\t\t"$(inherited)",\n\t\t\t\t\t"-DMAC_APP_STORE",\n\t\t\t\t);'
+    settings_body = re.sub(
+        r'\n?\s*INFOPLIST_KEY_NSAppleEventsUsageDescription\s*=\s*"[^"]*";',
+        "",
+        settings_body,
+    )
     text = text[:match.start(2)] + settings_body + text[match.end(2):]
 
 pbx.write_text(text, encoding="utf-8")

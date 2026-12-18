@@ -7,7 +7,7 @@ APP_PATH := $(DERIVED_DATA)/Build/Products/Debug/FocusBar.app
 RELEASE_APP_PATH := $(DERIVED_DATA_RELEASE)/Build/Products/Release/FocusBar.app
 EXPORT_PATH := .build/export
 
-.PHONY: dev build release archive export-appstore verify-signature notarize-check test ui-test-headless ui-test stop clean
+.PHONY: dev build lint release archive export-appstore verify-signature notarize-check test ui-test-headless ui-test stop clean
 
 dev: build
 	-pkill -x FocusBar 2>/dev/null || true
@@ -15,6 +15,9 @@ dev: build
 
 build:
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug -derivedDataPath $(DERIVED_DATA) build
+
+lint:
+	swiftlint lint --strict
 
 release:
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -derivedDataPath $(DERIVED_DATA_RELEASE) ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO build

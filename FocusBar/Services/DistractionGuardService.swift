@@ -233,9 +233,8 @@ private struct FocusShieldCardView: View {
             }
 
             Text(
-                (taskTitle?.isEmpty == false)
-                    ? "Stay locked in on \"\(taskTitle!)\"."
-                    : "You're currently in an active Focus session."
+                taskTitle.flatMap { $0.isEmpty ? nil : "Stay locked in on \"\($0)\"." }
+                    ?? "You're currently in an active Focus session."
             )
             .font(.subheadline)
             .foregroundStyle(.secondary)

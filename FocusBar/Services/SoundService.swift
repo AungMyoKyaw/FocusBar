@@ -190,8 +190,8 @@ final class SoundService {
             if let control = lock.withLockIfAvailable({ $0 }) {
                 dsp.activeControl = control
             }
-            let c = dsp.activeControl
-            let targetVol = c.targetVolume
+            let ctrl = dsp.activeControl
+            let targetVol = ctrl.targetVolume
             let ablPointer = UnsafeMutableAudioBufferListPointer(audioBufferList)
             let frames = Int(frameCount)
             let tickInterval = Int(sampleRate)
@@ -216,34 +216,34 @@ final class SoundService {
 
                 var mono: Float = 0
 
-                if c.brown > 0.001 {
+                if ctrl.brown > 0.001 {
                     dsp.brownLast = (dsp.brownLast + (0.02 * white)) / 1.02
-                    mono += dsp.brownLast * 3.2 * c.brown
+                    mono += dsp.brownLast * 3.2 * ctrl.brown
                 }
-                if c.pink > 0.001 {
+                if ctrl.pink > 0.001 {
                     dsp.pinkB0 = 0.99765 * dsp.pinkB0 + white * 0.0990460
                     dsp.pinkB1 = 0.96300 * dsp.pinkB1 + white * 0.2965164
                     dsp.pinkB2 = 0.57000 * dsp.pinkB2 + white * 1.0526913
                     let pink = (dsp.pinkB0 + dsp.pinkB1 + dsp.pinkB2 + white * 0.1848) * 0.22
-                    mono += pink * c.pink
+                    mono += pink * ctrl.pink
                 }
-                if c.white > 0.001 {
-                    mono += white * 0.25 * c.white
+                if ctrl.white > 0.001 {
+                    mono += white * 0.25 * ctrl.white
                 }
-                if c.rain > 0.001 {
+                if ctrl.rain > 0.001 {
                     dsp.rainFilter = dsp.rainFilter * 0.88 + white * 0.12
                     let droplet = (abs(white) > 0.996) ? white * 0.35 : 0
-                    mono += (dsp.rainFilter * 1.4 + droplet) * c.rain
+                    mono += (dsp.rainFilter * 1.4 + droplet) * ctrl.rain
                 }
-                if c.wind > 0.001 {
+                if ctrl.wind > 0.001 {
                     dsp.windLFO += windLFOStep
                     if dsp.windLFO >= twoPi { dsp.windLFO -= twoPi }
                     let lfo = Float(0.5 + 0.5 * sin(dsp.windLFO))
                     let alpha: Float = 0.03 + 0.06 * lfo
                     dsp.windFilter = dsp.windFilter * (1.0 - alpha) + white * alpha
-                    mono += dsp.windFilter * (1.5 + 1.2 * lfo) * c.wind
+                    mono += dsp.windFilter * (1.5 + 1.2 * lfo) * ctrl.wind
                 }
-                if c.fireplace > 0.001 {
+                if ctrl.fireplace > 0.001 {
                     dsp.fireFilter = dsp.fireFilter * 0.96 + white * 0.04
                     if dsp.fireCrackleRemaining == 0 && abs(white) > 0.9992 {
                         dsp.fireCrackleRemaining = Int(sampleRate * 0.006)
@@ -253,9 +253,9 @@ final class SoundService {
                         crackle = white * 0.55
                         dsp.fireCrackleRemaining -= 1
                     }
-                    mono += (dsp.fireFilter * 2.4 + crackle) * c.fireplace
+                    mono += (dsp.fireFilter * 2.4 + crackle) * ctrl.fireplace
                 }
-                if c.swissTick > 0.001 {
+                if ctrl.swissTick > 0.001 {
                     dsp.tickSampleCounter += 1
                     if dsp.tickSampleCounter >= tickInterval {
                         dsp.tickSampleCounter = 0
@@ -263,7 +263,7 @@ final class SoundService {
                     }
                     if dsp.tickBurstRemaining > 0 {
                         let env = Float(dsp.tickBurstRemaining) / Float(max(1, Int(sampleRate * 0.012)))
-                        mono += white * env * 0.45 * c.swissTick
+                        mono += white * env * 0.45 * ctrl.swissTick
                         dsp.tickBurstRemaining -= 1
                     }
                 }
@@ -271,12 +271,12 @@ final class SoundService {
                 var sampleL = mono
                 var sampleR = mono
 
-                if c.binaural > 0.001 {
+                if ctrl.binaural > 0.001 {
                     dsp.binauralPhaseL += binStepL
                     dsp.binauralPhaseR += binStepR
                     if dsp.binauralPhaseL >= twoPi { dsp.binauralPhaseL -= twoPi }
                     if dsp.binauralPhaseR >= twoPi { dsp.binauralPhaseR -= twoPi }
-                    let amp = 0.16 * c.binaural
+                    let amp = 0.16 * ctrl.binaural
                     sampleL += Float(sin(dsp.binauralPhaseL)) * amp
                     sampleR += Float(sin(dsp.binauralPhaseR)) * amp
                 }

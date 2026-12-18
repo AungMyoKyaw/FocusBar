@@ -19,13 +19,15 @@ final class ExportService {
     func encodeExportData(
         sessions: [Session],
         achievements: [Achievement],
-        dailyStats: [DailyStats]
+        dailyStats: [DailyStats],
+        projects: [Project] = []
     ) throws -> Data {
         let exportData = ExportData(
             exportDate: ISO8601DateFormatter().string(from: Date()),
             sessions: sessions.map { SessionExport(session: $0) },
             achievements: achievements.map { AchievementExport(achievement: $0) },
             dailyStats: dailyStats.map { DailyStatsExport(stats: $0) },
+            projects: projects.map { ProjectExport(project: $0) },
             preferences: exportPreferences()
         )
 
@@ -92,11 +94,17 @@ final class ExportService {
     func exportAll(
         sessions: [Session],
         achievements: [Achievement],
-        dailyStats: [DailyStats]
+        dailyStats: [DailyStats],
+        projects: [Project] = []
     ) async throws -> URL? {
         LoggingService.logInfo("Starting data export (\(sessions.count) sessions, \(achievements.count) achievements, \(dailyStats.count) daily stats)", category: .data)
 
-        let data = try encodeExportData(sessions: sessions, achievements: achievements, dailyStats: dailyStats)
+        let data = try encodeExportData(
+            sessions: sessions,
+            achievements: achievements,
+            dailyStats: dailyStats,
+            projects: projects
+        )
 
         let panel = NSSavePanel()
         let formatter = DateFormatter()
@@ -138,9 +146,9 @@ final class ExportService {
         lines.append("")
 
         var byProject: [String: Int] = [:]
-        for s in completedPomodoros {
-            let key = s.projectName ?? s.tag.map { "#\($0)" } ?? "Unassigned"
-            byProject[key, default: 0] += max(1, s.duration / 60)
+        for session in completedPomodoros {
+            let key = session.projectName ?? session.tag.map { "#\($0)" } ?? "Unassigned"
+            byProject[key, default: 0] += max(1, session.duration / 60)
         }
         if !byProject.isEmpty {
             lines.append("## Breakdown by Project / Tag")
@@ -158,10 +166,10 @@ final class ExportService {
             lines.append("")
             lines.append("| Date | Task | Project | Duration |")
             lines.append("| :--- | :--- | :--- | ---: |")
-            for s in completedPomodoros.sorted(by: { $0.startTime > $1.startTime }).prefix(50) {
-                let task = s.displayTaskTitle.replacingOccurrences(of: "|", with: "/")
-                let proj = (s.projectName ?? "—").replacingOccurrences(of: "|", with: "/")
-                lines.append("| \(df.string(from: s.startTime)) | \(task) | \(proj) | \(max(1, s.duration / 60))m |")
+            for session in completedPomodoros.sorted(by: { $0.startTime > $1.startTime }).prefix(50) {
+                let task = session.displayTaskTitle.replacingOccurrences(of: "|", with: "/")
+                let proj = (session.projectName ?? "—").replacingOccurrences(of: "|", with: "/")
+                lines.append("| \(df.string(from: session.startTime)) | \(task) | \(proj) | \(max(1, session.duration / 60))m |")
             }
         }
         return lines.joined(separator: "\n")
@@ -240,6 +248,24 @@ final class ExportService {
         let existingStats = try modelContext.fetch(FetchDescriptor<DailyStats>())
         let existingStatDays = Set(existingStats.map { dayFmt.string(from: $0.date) })
 
+        let existingProjects = try modelContext.fetch(FetchDescriptor<Project>())
+        let existingProjectIDs = Set(existingProjects.map(\.id))
+
+        for item in exportData.projects ?? [] {
+            guard let parsedID = UUID(uuidString: item.id), !existingProjectIDs.contains(parsedID) else { continue }
+            let createdAt = iso.date(from: item.createdAt) ?? Date()
+            let project = Project(
+                id: parsedID,
+                name: String(item.name.prefix(120)),
+                colorHex: item.colorHex,
+                symbolName: item.symbolName,
+                weeklyGoalMinutes: max(1, item.weeklyGoalMinutes),
+                isArchived: item.isArchived,
+                createdAt: createdAt
+            )
+            modelContext.insert(project)
+        }
+
         var sessionsAdded = 0
         for item in exportData.sessions {
             let parsedID = UUID(uuidString: item.id) ?? UUID()
@@ -248,16 +274,16 @@ final class ExportService {
             let sessionType = SessionType(rawValue: item.type) ?? .pomodoro
             let session = Session(
                 startTime: start,
-                duration: item.duration,
+                duration: max(0, item.duration),
                 type: sessionType,
                 completed: item.completed,
                 reminderId: nil,
                 reminderTitle: item.reminderTitle,
-                xpEarned: item.xpEarned,
+                xpEarned: max(0, item.xpEarned),
                 taskTitle: item.taskTitle,
                 tag: item.tag,
                 notes: item.notes,
-                overtimeSeconds: item.overtimeSeconds ?? 0,
+                overtimeSeconds: max(0, item.overtimeSeconds ?? 0),
                 projectId: item.projectId.flatMap(UUID.init(uuidString:)),
                 projectName: item.projectName
             )
@@ -280,11 +306,13 @@ final class ExportService {
         for item in exportData.dailyStats {
             guard !existingStatDays.contains(item.date) else { continue }
             let date = dayFmt.date(from: item.date) ?? Date()
+            let completed = max(0, item.pomodorosCompleted)
             let stats = DailyStats(
                 date: date,
-                pomodorosCompleted: item.pomodorosCompleted,
-                totalFocusMinutes: item.totalFocusMinutes,
-                xpEarned: item.xpEarned
+                pomodorosCompleted: completed,
+                totalFocusMinutes: max(0, item.totalFocusMinutes),
+                streakMaintained: item.streakMaintained ?? (completed > 0),
+                xpEarned: max(0, item.xpEarned)
             )
             modelContext.insert(stats)
             statsAdded += 1
@@ -365,7 +393,44 @@ struct ExportData: Codable {
     let sessions: [SessionExport]
     let achievements: [AchievementExport]
     let dailyStats: [DailyStatsExport]
+    let projects: [ProjectExport]?
     let preferences: [String: String]
+
+    init(
+        exportDate: String,
+        sessions: [SessionExport],
+        achievements: [AchievementExport],
+        dailyStats: [DailyStatsExport],
+        projects: [ProjectExport]? = nil,
+        preferences: [String: String]
+    ) {
+        self.exportDate = exportDate
+        self.sessions = sessions
+        self.achievements = achievements
+        self.dailyStats = dailyStats
+        self.projects = projects
+        self.preferences = preferences
+    }
+}
+
+struct ProjectExport: Codable {
+    let id: String
+    let name: String
+    let colorHex: String
+    let symbolName: String
+    let weeklyGoalMinutes: Int
+    let isArchived: Bool
+    let createdAt: String
+
+    init(project: Project) {
+        self.id = project.id.uuidString
+        self.name = project.name
+        self.colorHex = project.colorHex
+        self.symbolName = project.symbolName
+        self.weeklyGoalMinutes = project.weeklyGoalMinutes
+        self.isArchived = project.isArchived
+        self.createdAt = ISO8601DateFormatter().string(from: project.createdAt)
+    }
 }
 
 struct SessionExport: Codable {
@@ -417,6 +482,7 @@ struct DailyStatsExport: Codable {
     let date: String
     let pomodorosCompleted: Int
     let totalFocusMinutes: Int
+    let streakMaintained: Bool?
     let xpEarned: Int
 
     init(stats: DailyStats) {
@@ -425,6 +491,7 @@ struct DailyStatsExport: Codable {
         self.date = fmt.string(from: stats.date)
         self.pomodorosCompleted = stats.pomodorosCompleted
         self.totalFocusMinutes = stats.totalFocusMinutes
+        self.streakMaintained = stats.streakMaintained
         self.xpEarned = stats.xpEarned
     }
 }

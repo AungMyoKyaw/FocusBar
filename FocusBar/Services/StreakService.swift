@@ -2,13 +2,19 @@ import Foundation
 
 final class StreakService {
     private let defaults: UserDefaults
+    private let now: () -> Date
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { Date() }) {
         self.defaults = defaults
+        self.now = now
     }
 
     var hasUsedStreakFreeze: Bool {
         defaults.bool(forKey: UserDefaultsKeys.hasUsedStreakFreeze)
+    }
+
+    var hasMetGoalToday: Bool {
+        lastStreakDate == todayString()
     }
 
     var currentStreak: Int {
@@ -73,6 +79,7 @@ final class StreakService {
     }
 
     func incrementStreak() {
+        guard !hasMetGoalToday else { return }
         currentStreak += 1
         LoggingService.logInfo("Streak incremented to \(currentStreak)", category: .gamification)
         recordDailyGoalMet()
@@ -89,11 +96,19 @@ final class StreakService {
     }
 
     private func resetWeeklyFreezesIfNeeded() {
-        let currentWeek = Calendar.current.component(.weekOfYear, from: Date())
+        let currentDate = now()
+        let cal = Calendar.current
+        let currentWeek = cal.component(.weekOfYear, from: currentDate)
+        let currentYear = cal.component(.yearForWeekOfYear, from: currentDate)
+        let weekToken = currentYear * 100 + currentWeek
         let lastResetWeek = defaults.integer(forKey: UserDefaultsKeys.lastFreezeResetWeek)
-        if currentWeek != lastResetWeek {
-            streakFreezesRemaining = Constants.weeklyStreakFreezes
-            defaults.set(currentWeek, forKey: UserDefaultsKeys.lastFreezeResetWeek)
+        if lastResetWeek != weekToken {
+            if lastResetWeek == currentWeek {
+                defaults.set(weekToken, forKey: UserDefaultsKeys.lastFreezeResetWeek)
+            } else {
+                streakFreezesRemaining = Constants.weeklyStreakFreezes
+                defaults.set(weekToken, forKey: UserDefaultsKeys.lastFreezeResetWeek)
+            }
         }
     }
 
@@ -106,11 +121,12 @@ final class StreakService {
     }()
 
     private func todayString() -> String {
-        Self.dayFormatter.string(from: Date())
+        Self.dayFormatter.string(from: now())
     }
 
     private func yesterdayString() -> String {
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+        let currentDate = now()
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: currentDate) ?? currentDate
         return Self.dayFormatter.string(from: yesterday)
     }
 }
