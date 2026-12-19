@@ -2,6 +2,9 @@ import XCTest
 import SwiftUI
 import SwiftData
 import AppKit
+import AVFoundation
+import EventKit
+import os
 @testable import FocusBar
 
 private struct MockCallSuppression: CallSuppressionChecking {
@@ -306,5 +309,139 @@ final class BreakOverlayTests: XCTestCase {
         XCTAssertEqual(skipButton.accessibilityRole(), .button)
         XCTAssertTrue(skipButton.accessibilityPerformPress())
         XCTAssertEqual(skipCount, 1)
+    }
+
+    func testSoundServiceRenderBlockExecutesAndReleasesOffMainThread() async {
+        var control = SoundControlState()
+        control.mode = .customMix
+        control.targetVolume = 0.5
+        control.brown = 0.4
+        control.pink = 0.3
+        control.white = 0.2
+        control.rain = 0.6
+        control.wind = 0.3
+        control.fireplace = 0.25
+        control.binaural = 0.4
+        control.swissTick = 0.5
+        let lock = OSAllocatedUnfairLock(initialState: control)
+
+        struct RenderOutcome: Sendable {
+            let ranOffMain: Bool
+            let status: OSStatus
+            let allBoundedFinite: Bool
+            let sawNonZero: Bool
+        }
+
+        let outcome = await withCheckedContinuation { continuation in
+            DispatchQueue(label: "test.coreaudio.iothread").async {
+                let ranOffMain = !Thread.isMainThread
+                let frameCount: UInt32 = 512
+                var left = [Float](repeating: 0, count: Int(frameCount))
+                var right = [Float](repeating: 0, count: Int(frameCount))
+                let byteCount = frameCount * UInt32(MemoryLayout<Float>.size)
+
+                var renderBlock: AVAudioSourceNodeRenderBlock? = SoundService.makeRenderBlock(
+                    sampleRate: 48_000,
+                    lock: lock
+                )
+                var isSilence: ObjCBool = false
+                var timestamp = AudioTimeStamp()
+                var status: OSStatus = -1
+
+                left.withUnsafeMutableBytes { leftRaw in
+                    right.withUnsafeMutableBytes { rightRaw in
+                        let ablPtr = AudioBufferList.allocate(maximumBuffers: 2)
+                        defer { free(ablPtr.unsafeMutablePointer) }
+                        ablPtr[0] = AudioBuffer(
+                            mNumberChannels: 1,
+                            mDataByteSize: byteCount,
+                            mData: leftRaw.baseAddress
+                        )
+                        ablPtr[1] = AudioBuffer(
+                            mNumberChannels: 1,
+                            mDataByteSize: byteCount,
+                            mData: rightRaw.baseAddress
+                        )
+                        status = renderBlock?(&isSilence, &timestamp, frameCount, ablPtr.unsafeMutablePointer) ?? -1
+                    }
+                }
+
+                // Release render block and SoundRenderDSPState off the main thread.
+                renderBlock = nil
+
+                var allBoundedFinite = true
+                var sawNonZero = false
+                for sample in left + right {
+                    if !sample.isFinite || abs(sample) > 0.9001 {
+                        allBoundedFinite = false
+                    }
+                    if abs(sample) > 0 {
+                        sawNonZero = true
+                    }
+                }
+                continuation.resume(
+                    returning: RenderOutcome(
+                        ranOffMain: ranOffMain,
+                        status: status,
+                        allBoundedFinite: allBoundedFinite,
+                        sawNonZero: sawNonZero
+                    )
+                )
+            }
+        }
+
+        XCTAssertTrue(outcome.ranOffMain)
+        XCTAssertEqual(outcome.status, noErr)
+        XCTAssertTrue(outcome.allBoundedFinite)
+        XCTAssertTrue(outcome.sawNonZero)
+
+        let service = SoundService()
+        service.startAmbient(mode: .customMix, volume: 0.4, mix: .deepRain)
+        service.updateMix(.swissDesk)
+        service.updateAmbientVolume(0.25)
+        service.stopAmbient()
+        XCTAssertFalse(service.isAmbientRunning)
+    }
+
+    func testReminderMappingAndStatusBarImageRasterizeOffMainThread() async {
+        struct WorkerOutcome: Sendable {
+            let ranOffMain: Bool
+            let mappedCount: Int
+            let itemTitle: String
+            let tiffByteCount: Int
+        }
+
+        let outcome = await withCheckedContinuation { continuation in
+            DispatchQueue(label: "test.bg.worker").async {
+                let ranOffMain = !Thread.isMainThread
+                let mappedEmpty = ReminderService.mapReminders(nil)
+                let constructedItem = ReminderItem(
+                    id: "test-id",
+                    title: "Deep Work",
+                    listName: "Inbox",
+                    isCompleted: false
+                )
+                let symbolConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+                let image = StatusBarController.makeProgressImage(
+                    symbolName: "timer",
+                    symbolConfig: symbolConfig,
+                    filledPixels: 17
+                )
+                let tiffByteCount = image.tiffRepresentation?.count ?? 0
+                continuation.resume(
+                    returning: WorkerOutcome(
+                        ranOffMain: ranOffMain,
+                        mappedCount: mappedEmpty.count,
+                        itemTitle: constructedItem.title,
+                        tiffByteCount: tiffByteCount
+                    )
+                )
+            }
+        }
+
+        XCTAssertTrue(outcome.ranOffMain)
+        XCTAssertEqual(outcome.mappedCount, 0)
+        XCTAssertEqual(outcome.itemTitle, "Deep Work")
+        XCTAssertGreaterThan(outcome.tiffByteCount, 0)
     }
 }

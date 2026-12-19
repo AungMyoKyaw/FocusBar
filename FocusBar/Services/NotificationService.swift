@@ -17,10 +17,10 @@ final class NotificationService {
 
     func checkAuthorization() {
         guard canUseNotificationCenter else { return }
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
             let authorized = settings.authorizationStatus == .authorized
-            DispatchQueue.main.async {
-                self.isAuthorized = authorized
+            Task { @MainActor [weak self] in
+                self?.isAuthorized = authorized
             }
         }
     }

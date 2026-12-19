@@ -43,24 +43,31 @@ final class ReminderService {
         }
     }
 
-    func fetchReminders() async -> [ReminderItem] {
-        guard isAuthorized else { return [] }
-        return await withCheckedContinuation { continuation in
+    nonisolated static func mapReminders(_ reminders: [EKReminder]?) -> [ReminderItem] {
+        (reminders ?? []).map { reminder in
+            ReminderItem(
+                id: reminder.calendarItemIdentifier,
+                title: reminder.title ?? "Untitled",
+                listName: reminder.calendar?.title ?? "",
+                isCompleted: reminder.isCompleted
+            )
+        }
+    }
+
+    nonisolated static func fetchIncompleteReminders(from eventStore: EKEventStore) async -> [ReminderItem] {
+        await withCheckedContinuation { continuation in
             let predicate = eventStore.predicateForIncompleteReminders(
                 withDueDateStarting: nil, ending: nil, calendars: nil
             )
             eventStore.fetchReminders(matching: predicate) { reminders in
-                let items = (reminders ?? []).map { reminder in
-                    ReminderItem(
-                        id: reminder.calendarItemIdentifier,
-                        title: reminder.title ?? "Untitled",
-                        listName: reminder.calendar?.title ?? "",
-                        isCompleted: reminder.isCompleted
-                    )
-                }
-                continuation.resume(returning: items)
+                continuation.resume(returning: mapReminders(reminders))
             }
         }
+    }
+
+    func fetchReminders() async -> [ReminderItem] {
+        guard isAuthorized else { return [] }
+        return await Self.fetchIncompleteReminders(from: eventStore)
     }
 
     func searchReminders(query: String) async -> [ReminderItem] {
@@ -126,7 +133,7 @@ final class ReminderService {
     }
 }
 
-struct ReminderItem: Identifiable {
+nonisolated struct ReminderItem: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let listName: String

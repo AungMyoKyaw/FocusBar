@@ -3,6 +3,42 @@ import AppKit
 import AVFoundation
 import os
 
+nonisolated struct SoundControlState: Sendable {
+    var mode: AmbientSoundMode = .off
+    var targetVolume: Float = 0.35
+    var brown: Float = 0
+    var pink: Float = 0
+    var white: Float = 0
+    var rain: Float = 0
+    var wind: Float = 0
+    var fireplace: Float = 0
+    var binaural: Float = 0
+    var swissTick: Float = 0
+}
+
+/// Render-thread-only DSP state; never touched outside the AVAudioSourceNode render callback.
+nonisolated final class SoundRenderDSPState: @unchecked Sendable {
+    var brownLast: Float = 0
+    var pinkB0: Float = 0
+    var pinkB1: Float = 0
+    var pinkB2: Float = 0
+    var rainFilter: Float = 0
+    var windFilter: Float = 0
+    var windLFO: Double = 0
+    var fireFilter: Float = 0
+    var fireCrackleRemaining: Int = 0
+    var binauralPhaseL: Double = 0
+    var binauralPhaseR: Double = 0
+    var tickSampleCounter: Int = 0
+    var tickBurstRemaining: Int = 0
+    var seed: UInt64 = 0x5DEECE66D
+    var smoothedVolume: Float = 0
+    var activeControl = SoundControlState()
+
+    nonisolated init() {}
+    nonisolated deinit {}
+}
+
 @MainActor
 final class SoundService {
     nonisolated(unsafe) private var audioEngine: AVAudioEngine?
@@ -13,40 +49,7 @@ final class SoundService {
     private var currentMix: SoundscapeMix = .deepRain
     nonisolated(unsafe) private var configChangeObserver: NSObjectProtocol?
 
-    private struct ControlState: Sendable {
-        var mode: AmbientSoundMode = .off
-        var targetVolume: Float = 0.35
-        var brown: Float = 0
-        var pink: Float = 0
-        var white: Float = 0
-        var rain: Float = 0
-        var wind: Float = 0
-        var fireplace: Float = 0
-        var binaural: Float = 0
-        var swissTick: Float = 0
-    }
-
-    /// Render-thread-only DSP state; never touched outside the AVAudioSourceNode render callback.
-    private final class RenderDSPState: @unchecked Sendable {
-        var brownLast: Float = 0
-        var pinkB0: Float = 0
-        var pinkB1: Float = 0
-        var pinkB2: Float = 0
-        var rainFilter: Float = 0
-        var windFilter: Float = 0
-        var windLFO: Double = 0
-        var fireFilter: Float = 0
-        var fireCrackleRemaining: Int = 0
-        var binauralPhaseL: Double = 0
-        var binauralPhaseR: Double = 0
-        var tickSampleCounter: Int = 0
-        var tickBurstRemaining: Int = 0
-        var seed: UInt64 = 0x5DEECE66D
-        var smoothedVolume: Float = 0
-        var activeControl = ControlState()
-    }
-
-    private let controlLock = OSAllocatedUnfairLock(initialState: ControlState())
+    private let controlLock = OSAllocatedUnfairLock(initialState: SoundControlState())
 
     func playChime(_ sound: ChimeSound, volume: Float = 0.7, customFilePath: String? = nil) {
         let clampedVol = min(max(volume, 0), 1)
@@ -174,19 +177,14 @@ final class SoundService {
         audioEngine = nil
     }
 
-    private func setupAndStartEngine() {
-        teardownEngine()
-
-        let engine = AVAudioEngine()
-        let format = engine.outputNode.inputFormat(forBus: 0)
-        let sampleRate = max(format.sampleRate, 44_100)
-        // Stereo format so binaural beats (200Hz L / 240Hz R = 40Hz Gamma) work natively!
-        let renderFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) ?? format
-        let lock = controlLock
-        let dsp = RenderDSPState()
+    nonisolated static func makeRenderBlock(
+        sampleRate: Double,
+        lock: OSAllocatedUnfairLock<SoundControlState>
+    ) -> AVAudioSourceNodeRenderBlock {
+        let dsp = SoundRenderDSPState()
         dsp.activeControl = lock.withLock { $0 }
 
-        let node = AVAudioSourceNode(format: renderFormat) { _, _, frameCount, audioBufferList -> OSStatus in
+        return { _, _, frameCount, audioBufferList -> OSStatus in
             if let control = lock.withLockIfAvailable({ $0 }) {
                 dsp.activeControl = control
             }
@@ -289,6 +287,18 @@ final class SoundService {
             }
             return noErr
         }
+    }
+
+    private func setupAndStartEngine() {
+        teardownEngine()
+
+        let engine = AVAudioEngine()
+        let format = engine.outputNode.inputFormat(forBus: 0)
+        let sampleRate = max(format.sampleRate, 44_100)
+        // Stereo format so binaural beats (200Hz L / 240Hz R = 40Hz Gamma) work natively!
+        let renderFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) ?? format
+        let renderBlock = Self.makeRenderBlock(sampleRate: sampleRate, lock: controlLock)
+        let node = AVAudioSourceNode(format: renderFormat, renderBlock: renderBlock)
 
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: renderFormat)

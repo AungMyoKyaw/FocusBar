@@ -425,10 +425,22 @@ final class StatusBarController: NSObject {
     }
 
     private func renderProgressImage(symbolName: String, filledPixels: Int) -> NSImage {
+        Self.makeProgressImage(
+            symbolName: symbolName,
+            symbolConfig: symbolConfig,
+            filledPixels: filledPixels
+        )
+    }
+
+    nonisolated static func makeProgressImage(
+        symbolName: String,
+        symbolConfig: NSImage.SymbolConfiguration,
+        filledPixels: Int
+    ) -> NSImage {
         let size = NSSize(width: 54, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
             if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-                .withSymbolConfiguration(self.symbolConfig) {
+                .withSymbolConfiguration(symbolConfig) {
                 let symbolSize = symbol.size
                 let y = (size.height - symbolSize.height) / 2.0
                 symbol.draw(in: NSRect(x: 0, y: y, width: symbolSize.width, height: symbolSize.height))
