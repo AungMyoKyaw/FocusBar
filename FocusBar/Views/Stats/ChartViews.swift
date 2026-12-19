@@ -154,10 +154,11 @@ struct FocusHeatmapChart: View {
 
                 HStack(spacing: 4) {
                     ForEach(weeks) { week in
+                        let isLastColumn = week.id == weeks.count - 1
                         Color.clear
                             .frame(maxWidth: .infinity)
                             .frame(height: 14)
-                            .overlay(alignment: .leading) {
+                            .overlay(alignment: isLastColumn ? .trailing : .leading) {
                                 if let monthLabel = week.monthLabel {
                                     Text(monthLabel)
                                         .font(.system(size: 10, weight: .medium))

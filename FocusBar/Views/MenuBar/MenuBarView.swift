@@ -124,7 +124,7 @@ struct MenuBarView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             if timerViewModel.timerState == .idle {
                 modeSelector
             } else {
@@ -195,7 +195,7 @@ struct MenuBarView: View {
                     Text(label)
                         .font(.caption.weight(isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? activeAccent : .secondary)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 6.5)
                         .padding(.vertical, 4)
                         .background(
                             isSelected ? activeAccent.opacity(0.14) : Color.clear,

@@ -276,6 +276,7 @@ final class HeadlessUITests: XCTestCase {
         vm.stopCycle()
     }
 
+    @discardableResult
     private func renderOffscreenOpaque<V: View>(
         _ view: V,
         size: CGSize,

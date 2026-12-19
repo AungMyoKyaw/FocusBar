@@ -76,16 +76,24 @@ final class GamificationViewModel {
             notificationService.sendDailyGoalMet(streak: streakService.currentStreak)
         }
 
+        let initialLevel = currentLevel
+        var latestLevel = gamificationService.levelForXP(currentXP)
+        if latestLevel.level > currentLevel {
+            currentLevel = latestLevel.level
+        }
+
         evaluateAndUnlockAchievements(
             dailyPomodoros: dailyPomodoros,
             modelContext: modelContext,
             notificationService: notificationService
         )
 
-        let newLevel = gamificationService.levelForXP(currentXP)
-        if newLevel.level > currentLevel {
-            currentLevel = newLevel.level
-            notificationService.sendLevelUp(level: newLevel.level, title: newLevel.title)
+        latestLevel = gamificationService.levelForXP(currentXP)
+        if latestLevel.level > currentLevel {
+            currentLevel = latestLevel.level
+        }
+        if currentLevel > initialLevel {
+            notificationService.sendLevelUp(level: latestLevel.level, title: latestLevel.title)
         }
 
         updateDailyStats(

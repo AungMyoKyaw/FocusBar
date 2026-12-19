@@ -8,6 +8,7 @@ struct ProjectsSettingsSection: View {
     @State private var newName: String = ""
     @State private var selectedHex: String = "#E8412C"
     @State private var weeklyGoalMinutes: Int = 300
+    @State private var saveError: String?
 
     private static let palette: [(hex: String, name: String)] = [
         ("#E8412C", "Red"),
@@ -34,8 +35,14 @@ struct ProjectsSettingsSection: View {
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Button(role: .destructive) {
+                            saveError = nil
                             modelContext.delete(project)
-                            try? modelContext.save()
+                            do {
+                                try modelContext.save()
+                            } catch {
+                                LoggingService.logError(.dataError("Failed to delete project: \(error.localizedDescription)"), context: "ProjectsSettingsSection")
+                                saveError = "Could not delete project: \(error.localizedDescription)"
+                            }
                         } label: {
                             Image(systemName: "trash")
                         }
@@ -87,6 +94,12 @@ struct ProjectsSettingsSection: View {
                         .font(.caption)
                         .monospacedDigit()
                 }
+
+                if let saveError {
+                    Text(saveError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
             }
         }
     }
@@ -94,13 +107,19 @@ struct ProjectsSettingsSection: View {
     private func addProject() {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        saveError = nil
         let project = Project(
             name: trimmed,
             colorHex: selectedHex,
             weeklyGoalMinutes: weeklyGoalMinutes
         )
         modelContext.insert(project)
-        try? modelContext.save()
-        newName = ""
+        do {
+            try modelContext.save()
+            newName = ""
+        } catch {
+            LoggingService.logError(.dataError("Failed to save project: \(error.localizedDescription)"), context: "ProjectsSettingsSection")
+            saveError = "Could not save project: \(error.localizedDescription)"
+        }
     }
 }

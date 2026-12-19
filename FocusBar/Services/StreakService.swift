@@ -67,10 +67,16 @@ final class StreakService {
             return
         }
 
-        if useStreakFreeze() {
-            lastStreakDate = yesterday
-            LoggingService.logInfo("Streak freeze auto-applied, streak preserved at \(currentStreak)", category: .gamification)
-            return
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: now())
+        if let parsedLastDate = Self.dayFormatter.date(from: lastStreakDate) {
+            let lastStart = cal.startOfDay(for: parsedLastDate)
+            let dayGap = cal.dateComponents([.day], from: lastStart, to: todayStart).day ?? Int.max
+            if dayGap == 2, useStreakFreeze() {
+                lastStreakDate = yesterday
+                LoggingService.logInfo("Streak freeze auto-applied, streak preserved at \(currentStreak)", category: .gamification)
+                return
+            }
         }
 
         LoggingService.logInfo("Streak broken, resetting from \(currentStreak) to 0", category: .gamification)

@@ -219,9 +219,33 @@ final class TimerService {
     func trimElapsedSeconds(_ seconds: Int) {
         guard state != .idle, seconds > 0 else { return }
         if isOvertime {
-            overtimeSeconds = max(0, overtimeSeconds - seconds)
-            if let startDate = sessionStartDate {
-                sessionStartDate = startDate.addingTimeInterval(TimeInterval(seconds))
+            let now = clock()
+            if state == .running, let startDate = sessionStartDate {
+                let newStart = min(now, startDate.addingTimeInterval(TimeInterval(seconds)))
+                sessionStartDate = newStart
+                let elapsed = max(0, Int(now.timeIntervalSince(newStart)))
+                let remaining = totalDurationSeconds - elapsed
+                if remaining > 0 {
+                    isOvertime = false
+                    overtimeSeconds = 0
+                    remainingSeconds = remaining
+                    onTick?(remainingSeconds)
+                } else {
+                    overtimeSeconds = max(0, -remaining)
+                }
+            } else {
+                let remainingAfterTrim = seconds - overtimeSeconds
+                if remainingAfterTrim > 0 {
+                    isOvertime = false
+                    overtimeSeconds = 0
+                    remainingSeconds = min(totalDurationSeconds, remainingAfterTrim)
+                    if state == .paused {
+                        pausedRemainingSeconds = remainingSeconds
+                    }
+                    onTick?(remainingSeconds)
+                } else {
+                    overtimeSeconds = max(0, overtimeSeconds - seconds)
+                }
             }
             return
         }

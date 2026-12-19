@@ -184,9 +184,9 @@ final class BreakOverlayController {
 
         presentWindows(viewModel: viewModel)
 
-        countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.isOverlayActive, self.state.isPreview else { return }
+        countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self, weak viewModel] _ in
+            Task { @MainActor [weak self, weak viewModel] in
+                guard let self, let viewModel, self.isOverlayActive, self.state.isPreview else { return }
                 if self.state.previewRemainingSeconds > 1 {
                     self.state.previewRemainingSeconds -= 1
                 } else {

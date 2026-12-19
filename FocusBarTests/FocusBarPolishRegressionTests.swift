@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import SwiftData
 import AppKit
 @testable import FocusBar
@@ -453,5 +454,214 @@ final class FocusBarPolishRegressionTests: XCTestCase {
             XCTAssertTrue(cell.isFuture)
             XCTAssertEqual(cell.count, 0)
         }
+    }
+
+    func testStatsViewAndMainWindowFitWithinMinAndDefaultWidthsWithoutHorizontalOverflow() {
+        let container = makeInMemoryContainer()
+        let vm = TimerViewModel(
+            timerService: TimerService(defaults: defaults, debounceInterval: 0),
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+        vm.modelContext = container.mainContext
+
+        let statsController = NSHostingController(
+            rootView: StatsView(defaults: defaults)
+                .modelContainer(container)
+        )
+        let statsFitted = statsController.sizeThatFits(in: CGSize(width: 640, height: 600))
+        XCTAssertLessThanOrEqual(
+            statsFitted.width,
+            640,
+            "StatsView must fit within 640pt width without horizontal overflow clipping inside MainWindowView."
+        )
+
+        let settingsController = NSHostingController(
+            rootView: MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .settings)
+                .modelContainer(container)
+        )
+        let settingsFitted = settingsController.sizeThatFits(in: CGSize(width: 990, height: 600))
+        XCTAssertLessThanOrEqual(
+            settingsFitted.width,
+            990,
+            "MainWindowView with Settings selected must fit within its 990pt minWidth."
+        )
+        XCTAssertLessThanOrEqual(
+            settingsFitted.height,
+            600,
+            "MainWindowView with Settings selected must fit within its 600pt minHeight."
+        )
+    }
+
+    func testTrimElapsedSecondsInOvertimeExitsOvertimeWhenRemainingPositive() {
+        defaults.set(true, forKey: UserDefaultsKeys.overtimeEnabled)
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let service = TimerService(defaults: defaults, debounceInterval: 0, clock: { now })
+
+        service.start(duration: 1) // 60s
+        now = now.addingTimeInterval(75) // 15s into overtime
+        service.tick()
+        XCTAssertTrue(service.isOvertime)
+        XCTAssertEqual(service.overtimeSeconds, 15)
+
+        // User was away 45s (30s before end + 15s overtime) -> trimming 45s should exit overtime with 30s remaining
+        service.trimElapsedSeconds(45)
+        XCTAssertFalse(service.isOvertime, "Trimming past overtime into remaining duration must exit overtime.")
+        XCTAssertEqual(service.overtimeSeconds, 0)
+        XCTAssertEqual(service.remainingSeconds, 30)
+
+        now = now.addingTimeInterval(5)
+        service.tick()
+        XCTAssertFalse(service.isOvertime)
+        XCTAssertEqual(service.remainingSeconds, 25)
+
+        // Also verify trimming while PAUSED in overtime does not include paused wall time
+        now = now.addingTimeInterval(40) // 15s into overtime
+        service.tick()
+        XCTAssertTrue(service.isOvertime)
+        XCTAssertEqual(service.overtimeSeconds, 15)
+        service.pause()
+        now = now.addingTimeInterval(120) // paused for 2 minutes
+        service.trimElapsedSeconds(45)
+        XCTAssertFalse(service.isOvertime)
+        XCTAssertEqual(service.overtimeSeconds, 0)
+        XCTAssertEqual(service.remainingSeconds, 30)
+    }
+
+    func testStreakFreezeDoesNotPreserveStreakAfterMultiDayAbsence() {
+        let fixedNow = Date(timeIntervalSince1970: 1_766_361_600) // 2025-12-22
+        let service = StreakService(defaults: defaults, now: { fixedNow })
+        service.currentStreak = 10
+        service.streakFreezesRemaining = 1
+
+        // Last streak was 5 days ago (4 missed days) -> 1 freeze must NOT preserve a multi-day absence
+        service.lastStreakDate = "2025-12-17"
+        defaults.set(202_552, forKey: UserDefaultsKeys.lastFreezeResetWeek)
+
+        service.checkAndUpdateStreak()
+        XCTAssertEqual(service.currentStreak, 0, "A single streak freeze must only bridge 1 missed day, not multi-day absences.")
+        XCTAssertEqual(service.lastStreakDate, "")
+        XCTAssertEqual(service.streakFreezesRemaining, 1, "Freeze must not be wasted when the streak is already broken by a multi-day gap.")
+    }
+
+    func testLevelMilestoneAchievementUnlocksImmediatelyOnLevelCrossing() throws {
+        let container = makeInMemoryContainer()
+        let context = container.mainContext
+        // Level 5 starts at 1,500 XP; start at 1,480 XP so a single Pomodoro (+25 XP) crosses into Level 5.
+        defaults.set(1_480, forKey: UserDefaultsKeys.currentXP)
+        defaults.set(4, forKey: UserDefaultsKeys.currentLevel)
+
+        let session = Session(startTime: Date(), duration: 1500, type: .pomodoro, completed: true, xpEarned: 25)
+        context.insert(session)
+        try context.save()
+
+        let gamificationVM = GamificationViewModel(defaults: defaults)
+        _ = gamificationVM.processSessionComplete(
+            sessionType: .pomodoro,
+            durationSeconds: 1500,
+            dailyPomodoros: 1,
+            modelContext: context,
+            notificationService: NotificationService(defaults: defaults)
+        )
+
+        XCTAssertEqual(gamificationVM.currentLevel, 5)
+        let unlocked = try context.fetch(FetchDescriptor<Achievement>())
+        XCTAssertTrue(
+            unlocked.contains(where: { $0.type == "level_five" }),
+            "level_five achievement must unlock on the session that reaches level 5, not one session later."
+        )
+    }
+
+    func testExportImportDeduplicatesIntraFileDuplicates() throws {
+        let container = makeInMemoryContainer()
+        let context = container.mainContext
+        let exportService = ExportService(defaults: defaults)
+
+        let sessionID = UUID().uuidString
+        let projectID = UUID().uuidString
+        let exportData = ExportData(
+            exportDate: ISO8601DateFormatter().string(from: Date()),
+            sessions: [
+                SessionExport(session: {
+                    let item = Session(startTime: Date(), duration: 1500, type: .pomodoro, completed: true)
+                    item.id = UUID(uuidString: sessionID) ?? UUID()
+                    return item
+                }()),
+                SessionExport(session: {
+                    let item = Session(startTime: Date(), duration: 1500, type: .pomodoro, completed: true)
+                    item.id = UUID(uuidString: sessionID) ?? UUID()
+                    return item
+                }())
+            ],
+            achievements: [
+                AchievementExport(achievement: Achievement(type: "first_focus", unlockedAt: Date())),
+                AchievementExport(achievement: Achievement(type: "first_focus", unlockedAt: Date()))
+            ],
+            dailyStats: [
+                DailyStatsExport(stats: DailyStats(date: Date(), pomodorosCompleted: 3, totalFocusMinutes: 75, streakMaintained: false, xpEarned: 75)),
+                DailyStatsExport(stats: DailyStats(date: Date(), pomodorosCompleted: 3, totalFocusMinutes: 75, streakMaintained: false, xpEarned: 75))
+            ],
+            projects: [
+                ProjectExport(project: Project(id: UUID(uuidString: projectID) ?? UUID(), name: "Dup")),
+                ProjectExport(project: Project(id: UUID(uuidString: projectID) ?? UUID(), name: "Dup"))
+            ],
+            preferences: [:]
+        )
+
+        let summary = try exportService.applyImport(exportData, modelContext: context)
+        XCTAssertEqual(summary.sessionsImported, 1)
+        XCTAssertEqual(summary.achievementsImported, 1)
+        XCTAssertEqual(summary.dailyStatsImported, 1)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Project>()).count, 1)
+    }
+
+    func testFocusBarStartURLWithMinutesResetsPausedSession() throws {
+        let delegate = FocusBarAppDelegate()
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        // Use production 0.3s debounceInterval so rapid reset+start cannot mask debounce bugs.
+        let vm = TimerViewModel(
+            timerService: TimerService(defaults: defaults, debounceInterval: 0.3, clock: { now }),
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+
+        vm.startFocus(duration: 25)
+        now = now.addingTimeInterval(1.0)
+        vm.pause()
+        XCTAssertEqual(vm.timerState, .paused)
+        XCTAssertEqual(vm.timerService.totalDurationSeconds, 25 * 60)
+
+        now = now.addingTimeInterval(1.0)
+        let url = try XCTUnwrap(URL(string: "focusbar://start?minutes=10"))
+        delegate.handleURL(url, timerViewModel: vm)
+
+        XCTAssertEqual(vm.timerState, .running)
+        XCTAssertEqual(vm.timerService.totalDurationSeconds, 10 * 60, "focusbar://start?minutes=10 must start a 10m session even when paused.")
+        vm.stopCycle()
+    }
+
+    func testYearlyFocusScoreUsesFullYearTargetAndDefaultDailyGoal() throws {
+        let container = makeInMemoryContainer()
+        let context = container.mainContext
+        // Unset dailyGoal in defaults should fall back to Constants.defaultDailyGoal (4), not 1.
+        let statsVM = StatsViewModel(defaults: defaults)
+        statsVM.timeRange = .yearly
+
+        // Insert 20 sessions (only ~5 days worth at default goal of 4/day)
+        let now = Date()
+        for idx in 0..<20 {
+            let start = Calendar.current.date(byAdding: .day, value: -idx, to: now) ?? now
+            context.insert(Session(startTime: start, duration: 1500, type: .pomodoro, completed: true))
+        }
+        try context.save()
+        statsVM.loadStats(modelContext: context)
+
+        // Previously: dailyGoal defaulted to 1 and daysSpan capped at 30 -> target = 30 -> 20/30 * 70 + 30 = 76!
+        // With defaultDailyGoal (4) and 365 days -> volumeRatio is tiny, score must reflect realistic yearly progress (< 40).
+        XCTAssertLessThan(statsVM.focusScore, 40, "Yearly focusScore with 20 sessions should not be inflated by a 30-day cap or dailyGoal=1 fallback.")
     }
 }

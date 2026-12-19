@@ -39,41 +39,10 @@ struct StatsView: View {
                     }
                 }
 
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Statistics")
-                            .font(.title.bold())
-                        Text(viewModel.timeRange.rawValue)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-
-                    Spacer(minLength: 8)
-
-                    Picker("Range", selection: $viewModel.timeRange) {
-                        ForEach(StatsViewModel.TimeRange.allCases, id: \.self) { range in
-                            Text(range.rawValue).tag(range)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityLabel("Time range filter")
-                    .accessibilityValue(viewModel.timeRange.rawValue)
-
-                    Button {
-                        showingManualEntry = true
-                    } label: {
-                        Label("Log Session", systemImage: "plus")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .fixedSize()
-                }
+                statsHeader
 
                 LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(minimum: 96), spacing: 10), count: 5),
+                    columns: Array(repeating: GridItem(.flexible(minimum: 92), spacing: 10), count: 5),
                     spacing: 10
                 ) {
                     StatCard(
@@ -209,7 +178,7 @@ struct StatsView: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-        .frame(minWidth: 640, minHeight: 500)
+        .frame(minWidth: 560, minHeight: 480)
         .sheet(isPresented: $showingManualEntry) {
             ManualSessionSheet { minutes, task, tag, notes, date in
                 viewModel.addManualSession(
@@ -226,6 +195,62 @@ struct StatsView: View {
         .onChange(of: viewModel.timeRange) { viewModel.loadStats(modelContext: modelContext) }
         .onChange(of: observedSessions.count) { _, _ in
             viewModel.loadStats(modelContext: modelContext)
+        }
+    }
+
+    private var statsHeaderTitle: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Statistics")
+                .font(.title.bold())
+            Text(viewModel.timeRange.rawValue)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var statsRangePicker: some View {
+        Picker("Range", selection: $viewModel.timeRange) {
+            ForEach(StatsViewModel.TimeRange.allCases, id: \.self) { range in
+                Text(range.rawValue).tag(range)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityLabel("Time range filter")
+        .accessibilityValue(viewModel.timeRange.rawValue)
+    }
+
+    private var logSessionButton: some View {
+        Button {
+            showingManualEntry = true
+        } label: {
+            Label("Log Session", systemImage: "plus")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+    }
+
+    private var statsHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                statsHeaderTitle
+                Spacer(minLength: 8)
+                statsRangePicker
+                    .fixedSize()
+                logSessionButton
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
+                    statsHeaderTitle
+                    Spacer(minLength: 8)
+                    logSessionButton
+                }
+                statsRangePicker
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 

@@ -415,7 +415,8 @@ final class TimerViewModel {
         case .running: "running"
         case .paused: "paused"
         }
-        let goal = max(1, defaults.integer(forKey: UserDefaultsKeys.dailyGoal))
+        let storedGoal = defaults.integer(forKey: UserDefaultsKeys.dailyGoal)
+        let goal = storedGoal > 0 ? storedGoal : Constants.defaultDailyGoal
         widgetSnapshotService.publish(
             WidgetTimerSnapshot(
                 state: stateStr,
@@ -543,7 +544,14 @@ final class TimerViewModel {
             )
             if let recordedSession, recordedSession.xpEarned != earnedXP {
                 recordedSession.xpEarned = earnedXP
-                try? ctx.save()
+                do {
+                    try ctx.save()
+                } catch {
+                    LoggingService.logError(
+                        .dataError("Failed to persist earned XP: \(error.localizedDescription)"),
+                        context: "TimerViewModel.handleSessionComplete"
+                    )
+                }
             }
         }
 

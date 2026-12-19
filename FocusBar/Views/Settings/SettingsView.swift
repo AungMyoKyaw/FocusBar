@@ -59,10 +59,17 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             tabBar
             Divider()
+            if let dataError, selectedTab != .data {
+                ErrorBannerView(error: dataError) {
+                    self.dataError = nil
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+            }
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 560, minHeight: 600)
+        .frame(minWidth: 540, minHeight: 480)
         .onAppear {
             viewModel.reloadFromDefaults()
         }

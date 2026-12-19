@@ -263,20 +263,19 @@ final class ExportService {
 
     func applyImport(_ exportData: ExportData, modelContext: ModelContext) throws -> ImportSummary {
         let iso = ISO8601DateFormatter()
-        let dayFmt = DateFormatter()
-        dayFmt.dateFormat = "yyyy-MM-dd"
+        let dayFmt = DailyStatsExport.dayFormatter
 
         let existingSessions = try modelContext.fetch(FetchDescriptor<Session>())
-        let existingIDs = Set(existingSessions.map(\.id))
+        var existingIDs = Set(existingSessions.map(\.id))
 
         let existingAchievements = try modelContext.fetch(FetchDescriptor<Achievement>())
-        let existingAchievementTypes = Set(existingAchievements.map(\.type))
+        var existingAchievementTypes = Set(existingAchievements.map(\.type))
 
         let existingStats = try modelContext.fetch(FetchDescriptor<DailyStats>())
-        let existingStatDays = Set(existingStats.map { dayFmt.string(from: $0.date) })
+        var existingStatDays = Set(existingStats.map { dayFmt.string(from: $0.date) })
 
         let existingProjects = try modelContext.fetch(FetchDescriptor<Project>())
-        let existingProjectIDs = Set(existingProjects.map(\.id))
+        var existingProjectIDs = Set(existingProjects.map(\.id))
 
         for item in exportData.projects ?? [] {
             guard let parsedID = UUID(uuidString: item.id), !existingProjectIDs.contains(parsedID) else { continue }
@@ -291,6 +290,7 @@ final class ExportService {
                 createdAt: createdAt
             )
             modelContext.insert(project)
+            existingProjectIDs.insert(parsedID)
         }
 
         var sessionsAdded = 0
@@ -317,6 +317,7 @@ final class ExportService {
             session.id = parsedID
             session.endTime = item.endTime.flatMap { iso.date(from: $0) }
             modelContext.insert(session)
+            existingIDs.insert(parsedID)
             sessionsAdded += 1
         }
 
@@ -328,6 +329,7 @@ final class ExportService {
             let unlocked = iso.date(from: item.unlockedAt) ?? Date()
             let achievement = Achievement(type: item.type, unlockedAt: unlocked)
             modelContext.insert(achievement)
+            existingAchievementTypes.insert(item.type)
             achievementsAdded += 1
         }
 
@@ -344,6 +346,7 @@ final class ExportService {
                 xpEarned: min(max(item.xpEarned, 0), 1_000_000)
             )
             modelContext.insert(stats)
+            existingStatDays.insert(item.date)
             statsAdded += 1
         }
 
@@ -509,6 +512,14 @@ struct AchievementExport: Codable {
 }
 
 struct DailyStatsExport: Codable {
+    static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
     let date: String
     let pomodorosCompleted: Int
     let totalFocusMinutes: Int
@@ -516,9 +527,7 @@ struct DailyStatsExport: Codable {
     let xpEarned: Int
 
     init(stats: DailyStats) {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "yyyy-MM-dd"
-        self.date = fmt.string(from: stats.date)
+        self.date = Self.dayFormatter.string(from: stats.date)
         self.pomodorosCompleted = stats.pomodorosCompleted
         self.totalFocusMinutes = stats.totalFocusMinutes
         self.streakMaintained = stats.streakMaintained

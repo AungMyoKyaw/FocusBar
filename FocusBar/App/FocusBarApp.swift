@@ -271,7 +271,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.toolbarStyle = .unified
             window.minSize = NSSize(width: 990, height: 600)
-            window.setContentSize(NSSize(width: 1040, height: 680))
+            window.setContentSize(NSSize(width: 1080, height: 680))
             return window
 
         case "settings":
@@ -283,6 +283,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             let window = NSWindow(contentViewController: controller)
             window.title = "Settings"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.minSize = NSSize(width: 540, height: 520)
             window.setContentSize(NSSize(width: 580, height: 640))
             return window
 
@@ -358,6 +359,9 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             if let minsStr = queryItems.first(where: { $0.name == "minutes" })?.value,
                let mins = Int(minsStr) {
                 let clamped = min(max(mins, 1), 180)
+                if targetVM.timerState == .paused {
+                    targetVM.stopCycle()
+                }
                 targetVM.selectSessionType(.pomodoro)
                 targetVM.startFocus(duration: clamped)
             } else {

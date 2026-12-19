@@ -72,7 +72,14 @@ final class StatsViewModel {
         let heatmapDescriptor = FetchDescriptor<Session>(
             predicate: #Predicate { $0.startTime >= heatmapStart && $0.completed == true }
         )
-        allSessionsForHeatmap = (try? modelContext.fetch(heatmapDescriptor)) ?? []
+        do {
+            allSessionsForHeatmap = try modelContext.fetch(heatmapDescriptor)
+        } catch {
+            let appError = AppError.dataError("Failed to load heatmap sessions: \(error.localizedDescription)")
+            LoggingService.logError(appError, context: "StatsViewModel.loadStats")
+            currentError = currentError ?? appError
+            allSessionsForHeatmap = []
+        }
 
         let statsDescriptor = FetchDescriptor<DailyStats>(
             predicate: #Predicate { $0.date >= startDate },
@@ -157,7 +164,8 @@ final class StatsViewModel {
 
     var focusScore: Int {
         guard !completedPomodoros.isEmpty else { return 0 }
-        let dailyGoal = max(1, defaults.integer(forKey: UserDefaultsKeys.dailyGoal))
+        let storedGoal = defaults.integer(forKey: UserDefaultsKeys.dailyGoal)
+        let dailyGoal = storedGoal > 0 ? storedGoal : Constants.defaultDailyGoal
         let daysSpan: Double = switch timeRange {
         case .daily: 1
         case .weekly: 7
@@ -165,7 +173,7 @@ final class StatsViewModel {
         case .yearly: 365
         case .allTime: max(1, Double(Set(completedPomodoros.map { Calendar.current.startOfDay(for: $0.startTime) }).count))
         }
-        let targetSessions = Double(dailyGoal) * min(daysSpan, 30)
+        let targetSessions = Double(dailyGoal) * daysSpan
         let volumeRatio = min(1.0, Double(completedPomodoros.count) / max(1, targetSessions))
         let avgDurationRatio = min(1.0, Double(averageSessionMinutes) / 25.0)
         return min(100, max(1, Int(((volumeRatio * 0.7) + (avgDurationRatio * 0.3)) * 100.0)))

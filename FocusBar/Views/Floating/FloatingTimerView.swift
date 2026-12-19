@@ -357,7 +357,7 @@ struct FloatingTimerView: View {
     // MARK: - Compact (Pill: 224x54)
 
     private var compactPillView: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             ZStack {
                 Circle()
                     .stroke(Color.primary.opacity(0.14), lineWidth: 3)
@@ -377,11 +377,15 @@ struct FloatingTimerView: View {
                 Text(timerViewModel.timerState == .idle ? timerViewModel.configuredDurationFormatted : timerViewModel.formattedTime)
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
                     .foregroundStyle(.primary)
 
                 Text(timerViewModel.isOvertime ? "OVERTIME" : timerViewModel.currentSessionType.displayName.uppercased())
                     .font(.system(size: 9, weight: .bold))
-                    .tracking(0.8)
+                    .tracking(0.6)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
                     .foregroundStyle(accent)
             }
 
@@ -419,7 +423,7 @@ struct FloatingTimerView: View {
             .help("Hide floating timer")
             .accessibilityLabel("Hide floating timer")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(width: 224, height: 54)
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: Capsule())

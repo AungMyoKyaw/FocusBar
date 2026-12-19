@@ -26,7 +26,7 @@ struct TransitionCountdownPillView: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 7) {
             Circle()
                 .fill(accent)
                 .frame(width: 8, height: 8)
@@ -35,6 +35,7 @@ struct TransitionCountdownPillView: View {
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
+                .minimumScaleFactor(0.88)
                 .foregroundStyle(.primary)
 
             Spacer(minLength: 4)
@@ -46,7 +47,7 @@ struct TransitionCountdownPillView: View {
                 .buttonStyle(.plain)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 8)
                 .padding(.vertical, 5)
                 .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize(horizontal: true, vertical: false)
@@ -59,7 +60,7 @@ struct TransitionCountdownPillView: View {
             .buttonStyle(.plain)
             .font(.caption.weight(.semibold))
             .foregroundStyle(.primary)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(Color.primary.opacity(0.08), in: Capsule())
             .fixedSize(horizontal: true, vertical: false)
@@ -72,13 +73,13 @@ struct TransitionCountdownPillView: View {
             .buttonStyle(.plain)
             .font(.caption.weight(.bold))
             .foregroundStyle(.white)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(accent, in: Capsule())
             .fixedSize(horizontal: true, vertical: false)
             .accessibilityLabel("Start now")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(width: 396, height: 54)
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: Capsule())
