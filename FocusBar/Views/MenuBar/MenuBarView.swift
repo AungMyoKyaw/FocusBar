@@ -72,17 +72,27 @@ struct MenuBarView: View {
             navigationDock
         }
         .padding(14)
-        .frame(width: 336)
+        .frame(width: 352)
         .onAppear {
             timerViewModel.modelContext = modelContext
             timerViewModel.refreshUpcomingMeeting()
-            if let pid = timerViewModel.selectedProjectId,
-               let match = projects.first(where: { $0.id == pid }) {
-                timerViewModel.selectedProjectName = match.name
-            }
+            syncSelectedProject()
+        }
+        .onChange(of: projects.count) { _, _ in
+            syncSelectedProject()
         }
         .contextMenu {
             contextMenuItems
+        }
+    }
+
+    private func syncSelectedProject() {
+        guard let pid = timerViewModel.selectedProjectId else { return }
+        if let match = projects.first(where: { $0.id == pid }) {
+            timerViewModel.selectedProjectName = match.name
+        } else {
+            timerViewModel.selectedProjectId = nil
+            timerViewModel.selectedProjectName = nil
         }
     }
 
@@ -103,6 +113,9 @@ struct MenuBarView: View {
             Button("Reset") { timerViewModel.reset() }
         }
         Divider()
+        Button("Open FocusBar Window") {
+            openAppWindow("main")
+        }
         Button(timerViewModel.isFloatingTimerVisible ? "Hide Floating Timer" : "Show Floating Timer") {
             timerViewModel.toggleFloatingTimer()
         }
@@ -148,6 +161,20 @@ struct MenuBarView: View {
             .help("Toggle Floating Mini-Timer")
             .accessibilityLabel("Toggle floating mini-timer")
 
+            Button {
+                openAppWindow("main")
+            } label: {
+                Image(systemName: "macwindow")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .background(Color.primary.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Open FocusBar Window (⌘0)")
+            .accessibilityLabel("Open FocusBar window")
+            .accessibilityHint("Opens the main FocusBar desktop window")
+
             cycleIndicator
         }
     }
@@ -183,6 +210,7 @@ struct MenuBarView: View {
         }
         .padding(2)
         .background(Color.primary.opacity(0.06), in: Capsule())
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var activePhasePill: some View {
@@ -312,7 +340,7 @@ struct MenuBarView: View {
             onOpenWindow(id)
         } else {
             openWindow(id: id)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 

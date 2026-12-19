@@ -2,11 +2,16 @@ import SwiftUI
 import AppKit
 import Carbon.HIToolbox
 
+extension Notification.Name {
+    static let focusBarHotkeyRecorderDidBegin = Notification.Name("focusBar.hotkeyRecorderDidBegin")
+}
+
 struct HotkeyRecorderRow: View {
     let title: String
     @Binding var binding: HotkeyBinding
     let onChanged: () -> Void
 
+    @State private var recorderID = UUID()
     @State private var isRecording = false
     @State private var monitor: Any?
 
@@ -34,12 +39,17 @@ struct HotkeyRecorderRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(title) shortcut: \(binding.displayString)")
         }
+        .onReceive(NotificationCenter.default.publisher(for: .focusBarHotkeyRecorderDidBegin)) { notification in
+            guard let activeID = notification.object as? UUID, activeID != recorderID else { return }
+            stopRecording()
+        }
         .onDisappear {
             stopRecording()
         }
     }
 
     private func startRecording() {
+        NotificationCenter.default.post(name: .focusBarHotkeyRecorderDidBegin, object: recorderID)
         stopRecording()
         isRecording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in

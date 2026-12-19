@@ -6,11 +6,31 @@ import AppKit
 final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
     static weak var shared: FocusBarAppDelegate?
 
-    private var sharedModelContainer: ModelContainer!
-    private var timerViewModel: TimerViewModel!
+    private var sharedModelContainer: ModelContainer?
+    private var timerViewModel: TimerViewModel?
     private var statusBarController: StatusBarController?
     private var managedWindows: [String: NSWindow] = [:]
     private var activeDefaults: UserDefaults = .standard
+    private var isUnitTestHost = false
+    private(set) var lastRequestedWindowID: String?
+    let mainNavigationState = MainWindowNavigationState()
+    nonisolated(unsafe) private var windowCloseObservers: [NSObjectProtocol] = []
+
+    deinit {
+        for observer in windowCloseObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    static func shouldOpenMainWindowOnLaunch(defaults: UserDefaults, arguments: [String] = []) -> Bool {
+        if arguments.contains("--background") || arguments.contains("--silent") {
+            return false
+        }
+        if let stored = defaults.object(forKey: UserDefaultsKeys.openMainWindowOnLaunch) as? Bool {
+            return stored
+        }
+        return true
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = ProcessInfo.processInfo.arguments
@@ -18,10 +38,14 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
         let isRunningTests = isUITesting
             || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             || ProcessInfo.processInfo.environment["XCTestBundlePath"] != nil
+        self.isUnitTestHost = isRunningTests && !isUITesting
         if !isRunningTests, let bundleID = Bundle.main.bundleIdentifier {
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
                 .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
             if let existing = others.first {
+                if let openURL = URL(string: "focusbar://open") {
+                    NSWorkspace.shared.open(openURL)
+                }
                 existing.activate()
                 NSApp.terminate(nil)
                 return
@@ -72,6 +96,7 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             UserDefaultsKeys.blockedBundleIDs: "",
             UserDefaultsKeys.showEndTimeInMenuBar: false,
             UserDefaultsKeys.menuBarDisplayMode: MenuBarDisplayMode.timerText.rawValue,
+            UserDefaultsKeys.openMainWindowOnLaunch: true,
             UserDefaultsKeys.mediaAutoPauseEnabled: false,
             UserDefaultsKeys.calendarMeetingGuardEnabled: true,
             UserDefaultsKeys.breakBreathingGuideEnabled: true,
@@ -105,18 +130,47 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
             modelContainer: container,
             defaults: defaults,
             onOpenWindow: { [weak self] id in
-                self?.openWindow(id: id)
+                self?.routeUserWindowRequest(id: id)
             }
         )
 
+        openInitialWindowIfNeeded(args: args, defaults: defaults)
+    }
+
+    private func openInitialWindowIfNeeded(args: [String], defaults: UserDefaults) {
         if let openArg = args.first(where: { $0.hasPrefix("--open-window=") }) {
             let target = String(openArg.dropFirst("--open-window=".count))
             DispatchQueue.main.async { [weak self] in
                 self?.openWindow(id: target)
             }
-        } else if !defaults.bool(forKey: UserDefaultsKeys.hasCompletedOnboarding) {
-            openWindow(id: "onboarding")
+        } else if !isUnitTestHost {
+            if !defaults.bool(forKey: UserDefaultsKeys.hasCompletedOnboarding) {
+                openWindow(id: "onboarding")
+            } else if Self.shouldOpenMainWindowOnLaunch(defaults: defaults, arguments: args) {
+                openWindow(id: "main")
+            }
         }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let mainWindow = managedWindows["main"], mainWindow.isVisible {
+            mainWindow.makeKeyAndOrderFront(nil)
+            if !isUnitTestHost {
+                NSApp.activate()
+            }
+        } else if let visibleWindow = managedWindows.values.first(where: { $0.isVisible }) {
+            visibleWindow.makeKeyAndOrderFront(nil)
+            if !isUnitTestHost {
+                NSApp.activate()
+            }
+        } else {
+            openWindow(id: "main")
+        }
+        return true
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -125,90 +179,170 @@ final class FocusBarAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func routeUserWindowRequest(id: String) {
+        switch id {
+        case "stats":
+            mainNavigationState.selectedSection = .statistics
+            openWindow(id: "main")
+        case "achievements":
+            mainNavigationState.selectedSection = .achievements
+            openWindow(id: "main")
+        case "settings":
+            mainNavigationState.selectedSection = .settings
+            openWindow(id: "main")
+        default:
+            openWindow(id: id)
+        }
+    }
+
     func openWindow(id: String) {
+        lastRequestedWindowID = id
         statusBarController?.closePopover()
 
         if let existing = managedWindows[id] {
+            if !isUnitTestHost {
+                NSApp.setActivationPolicy(.regular)
+            }
             existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            if !isUnitTestHost {
+                NSApp.activate()
+            }
             return
         }
 
-        let window: NSWindow
+        guard let window = makeManagedWindow(id: id) else { return }
+        window.center()
+        window.isReleasedWhenClosed = false
+        managedWindows[id] = window
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { [weak self, weak window] _ in
+            Task { @MainActor [weak self, weak window] in
+                guard let self, !self.isUnitTestHost else { return }
+                let hasOtherVisible = self.managedWindows.values.contains { $0 !== window && $0.isVisible }
+                if !hasOtherVisible {
+                    NSApp.setActivationPolicy(.accessory)
+                }
+            }
+        }
+        windowCloseObservers.append(observer)
+
+        if !isUnitTestHost {
+            NSApp.setActivationPolicy(.regular)
+        }
+        window.makeKeyAndOrderFront(nil)
+        if !isUnitTestHost {
+            NSApp.activate()
+        }
+    }
+
+    private func makeManagedWindow(id: String) -> NSWindow? {
         switch id {
         case "onboarding":
             let controller = NSHostingController(
                 rootView: OnboardingContainerView(defaults: activeDefaults, onDismiss: { [weak self] in
                     self?.managedWindows["onboarding"]?.makeFirstResponder(nil)
                     self?.managedWindows["onboarding"]?.close()
+                    self?.openWindow(id: "main")
                 })
             )
             controller.preferredContentSize = NSSize(width: 480, height: 560)
-            window = NSWindow(contentViewController: controller)
+            let window = NSWindow(contentViewController: controller)
             window.title = "Welcome to FocusBar"
             window.styleMask = [.titled, .closable]
             window.setContentSize(NSSize(width: 480, height: 560))
+            return window
+
+        case "main":
+            guard let timerViewModel, let sharedModelContainer else { return nil }
+            let controller = NSHostingController(
+                rootView: MainWindowView(
+                    timerViewModel: timerViewModel,
+                    defaults: activeDefaults,
+                    navigationState: mainNavigationState
+                )
+                .modelContainer(sharedModelContainer)
+            )
+            let window = NSWindow(contentViewController: controller)
+            window.title = "FocusBar"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.toolbarStyle = .unified
+            window.minSize = NSSize(width: 990, height: 600)
+            window.setContentSize(NSSize(width: 1040, height: 680))
+            return window
 
         case "settings":
+            guard let timerViewModel, let sharedModelContainer else { return nil }
             let controller = NSHostingController(
                 rootView: SettingsView(timerViewModel: timerViewModel, defaults: activeDefaults)
                     .modelContainer(sharedModelContainer)
             )
-            window = NSWindow(contentViewController: controller)
+            let window = NSWindow(contentViewController: controller)
             window.title = "Settings"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.setContentSize(NSSize(width: 580, height: 640))
+            return window
 
         case "stats":
+            guard let sharedModelContainer else { return nil }
             let controller = NSHostingController(
                 rootView: StatsView(defaults: activeDefaults)
                     .modelContainer(sharedModelContainer)
             )
             controller.preferredContentSize = NSSize(width: 760, height: 640)
-            window = NSWindow(contentViewController: controller)
+            let window = NSWindow(contentViewController: controller)
             window.title = "Statistics"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.setContentSize(NSSize(width: 760, height: 640))
+            return window
 
         case "achievements":
+            guard let sharedModelContainer else { return nil }
             let controller = NSHostingController(
                 rootView: AchievementsView()
                     .modelContainer(sharedModelContainer)
             )
             controller.preferredContentSize = NSSize(width: 660, height: 580)
-            window = NSWindow(contentViewController: controller)
+            let window = NSWindow(contentViewController: controller)
             window.title = "Achievements"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.setContentSize(NSSize(width: 660, height: 580))
+            return window
 
         case "popover":
+            guard let timerViewModel, let sharedModelContainer else { return nil }
             let controller = NSHostingController(
                 rootView: MenuBarView(timerViewModel: timerViewModel, onOpenWindow: { [weak self] id in
-                    self?.openWindow(id: id)
+                    self?.routeUserWindowRequest(id: id)
                 })
                 .modelContainer(sharedModelContainer)
             )
-            window = NSWindow(contentViewController: controller)
+            let window = NSWindow(contentViewController: controller)
             window.title = "FocusBar"
             window.styleMask = [.titled, .closable]
+            return window
 
         default:
-            return
+            return nil
         }
-
-        window.center()
-        window.isReleasedWhenClosed = false
-        managedWindows[id] = window
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     func handleURL(_ url: URL, timerViewModel overrideVM: TimerViewModel? = nil) {
-        let targetVM = overrideVM ?? timerViewModel
-        guard let targetVM, url.scheme?.lowercased() == "focusbar" else { return }
+        guard url.scheme?.lowercased() == "focusbar" else { return }
         let rawHost = url.host?.isEmpty == false ? url.host : nil
         let trimmedPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let action = (rawHost ?? trimmedPath).lowercased()
+
+        if action == "open" || action == "main" {
+            openWindow(id: "main")
+            return
+        }
+
+        let targetVM = overrideVM ?? timerViewModel
+        guard let targetVM else { return }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let queryItems = components?.queryItems ?? []
 
@@ -252,9 +386,15 @@ struct FocusBarApp: App {
             SettingsRedirectView()
         }
         .commands {
+            CommandGroup(after: .newItem) {
+                Button("Open FocusBar Window") {
+                    FocusBarAppDelegate.shared?.openWindow(id: "main")
+                }
+                .keyboardShortcut("0", modifiers: .command)
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings...") {
-                    FocusBarAppDelegate.shared?.openWindow(id: "settings")
+                    FocusBarAppDelegate.shared?.routeUserWindowRequest(id: "settings")
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
@@ -270,7 +410,7 @@ private struct SettingsRedirectView: View {
                 NSApp.windows
                     .first(where: { $0.identifier?.rawValue.contains("Settings") == true })?
                     .close()
-                FocusBarAppDelegate.shared?.openWindow(id: "settings")
+                FocusBarAppDelegate.shared?.routeUserWindowRequest(id: "settings")
             }
     }
 }

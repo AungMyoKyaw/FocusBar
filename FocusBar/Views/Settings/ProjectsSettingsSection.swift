@@ -9,8 +9,13 @@ struct ProjectsSettingsSection: View {
     @State private var selectedHex: String = "#E8412C"
     @State private var weeklyGoalMinutes: Int = 300
 
-    private static let palette: [String] = [
-        "#E8412C", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6", "#EC4899"
+    private static let palette: [(hex: String, name: String)] = [
+        ("#E8412C", "Red"),
+        ("#F59E0B", "Amber"),
+        ("#10B981", "Green"),
+        ("#3B82F6", "Blue"),
+        ("#8B5CF6", "Purple"),
+        ("#EC4899", "Pink")
     ]
 
     var body: some View {
@@ -44,6 +49,9 @@ struct ProjectsSettingsSection: View {
                     TextField("", text: $newName, prompt: Text("New project (e.g. Client App, Thesis)"))
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
+                        .onSubmit {
+                            addProject()
+                        }
 
                     Button("Add") {
                         addProject()
@@ -53,16 +61,23 @@ struct ProjectsSettingsSection: View {
 
                 HStack(spacing: 10) {
                     HStack(spacing: 6) {
-                        ForEach(Self.palette, id: \.self) { hex in
-                            Circle()
-                                .fill(Color(hex: hex) ?? .accentColor)
-                                .frame(width: 16, height: 16)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(Color.primary, lineWidth: selectedHex == hex ? 2 : 0)
-                                        .padding(-2)
-                                )
-                                .onTapGesture { selectedHex = hex }
+                        ForEach(Self.palette, id: \.hex) { swatch in
+                            let isSelected = selectedHex == swatch.hex
+                            Button {
+                                selectedHex = swatch.hex
+                            } label: {
+                                Circle()
+                                    .fill(Color(hex: swatch.hex) ?? .accentColor)
+                                    .frame(width: 16, height: 16)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(Color.primary, lineWidth: isSelected ? 2 : 0)
+                                            .padding(-2)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(swatch.name) project color")
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
                         }
                     }
 

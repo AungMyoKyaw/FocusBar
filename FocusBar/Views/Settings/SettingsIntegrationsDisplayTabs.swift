@@ -136,7 +136,7 @@ struct SettingsDisplayTab: View {
                         timerViewModel?.floatingWidgetSize = sizeOption
                     }
                 }
-                Button("Toggle Floating Widget") {
+                Button(timerViewModel?.isFloatingTimerVisible == true ? "Hide Floating Widget" : "Show Floating Widget") {
                     timerViewModel?.toggleFloatingTimer()
                 }
                 Text("Drag anywhere on screen to place. Right-click the widget to switch sizes or lock its position.")
@@ -144,6 +144,7 @@ struct SettingsDisplayTab: View {
                     .foregroundStyle(.secondary)
             }
             Section("Startup") {
+                Toggle("Open main window on launch", isOn: $viewModel.openMainWindowOnLaunch)
                 Toggle("Launch at Login", isOn: Binding(
                     get: { viewModel.launchAtLogin },
                     set: { viewModel.setLaunchAtLogin($0) }
@@ -153,6 +154,9 @@ struct SettingsDisplayTab: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
+                Text("Closing the main window keeps FocusBar active in the top-right menu bar.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

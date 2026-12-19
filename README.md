@@ -41,12 +41,19 @@
 - **Apple Calendar, Shortcuts & Focus Filters (`AppIntents`)**: Optional automatic time-block logging to Apple Calendar, upcoming meeting warnings with auto-fit focus durations, native Siri/Shortcuts & macOS Focus Filters, `focusbar://` URL scheme (`start`, `pause`, `toggle`, `skip`, `reset`), and customizable global hotkeys (`⌃⌥⌘S`, `⌃⌥⌘R`, `⌃⌥⌘N`).
 - **Offline 8-Layer Soundscape Mixer & Custom Chimes**: Synthesized **Brown Noise**, **Pink Noise**, **White Noise**, **Soft Rain**, **Gentle Wind**, **Fireplace Crackle**, **Binaural 40Hz Focus**, and **Swiss Tick** via `AVAudioEngine` (zero audio files or network calls), plus custom audio chimes.
 - **Focus Protection**: Multi-monitor full-screen Liquid Glass break overlay with Soft / Friction / Hardcore strictness, active-call & screen-share suppression, 4-4-4-4 breathing cue, away/idle detection trim prompt (`CGEventSource`), and distracting-app Focus Shield / auto-hide nudges.
-- **Analytics, Focus Score, Heatmap & Data Portability**: Today / Week / Month / Year / All-Time stats, Focus Score, project/task breakdowns, 16-week contribution heatmap, manual session logging & history management, CSV / Markdown / JSON export, deduplicated JSON restore, and in-app GitHub Releases update checker (Direct download).
+- **Analytics, Focus Score, Heatmap & Data Portability**: Today / Week / Month / Year / All-Time stats, Focus Score, project/task breakdowns, 26-week contribution heatmap, manual session logging & history management, CSV / Markdown / JSON export, deduplicated JSON restore, and in-app GitHub Releases update checker (Direct download).
 - **100% Free & Private**: Zero subscriptions, zero telemetry, sandboxed SwiftData storage.
 
 ---
 
 ## Screenshots
+
+### Main Window (Chronograph Console & Workspace)
+Full two-column desktop workspace that opens on launch and reopen, keeping FocusBar active in the menu bar when closed.
+
+| Light Mode | Dark Mode |
+| :--------: | :-------: |
+| <img src="docs/screenshots/main-window-statistics.png" alt="FocusBar Main Window Light Mode" width="440" /> | <img src="docs/screenshots/main-window-statistics-dark.png" alt="FocusBar Main Window Dark Mode" width="440" /> |
 
 ### Menu Bar Chronograph (Active & Ready)
 | Active Focus Session | Ready State |
@@ -54,7 +61,7 @@
 | <img src="docs/screenshots/menubar-active.png" alt="FocusBar Active Dial" width="320" /> | <img src="docs/screenshots/menubar-timer.png" alt="FocusBar Ready Dial" width="320" /> |
 
 ### Analytics Dashboard
-Comprehensive focus hours, completed session counts, average session lengths, best day tracking, 16-week heatmap, and hourly focus distribution charts.
+Comprehensive focus hours, completed session counts, average session lengths, best day tracking, 26-week weekday-aligned heatmap, and hourly focus distribution charts.
 
 | Today | This Week | This Month |
 | :---: | :-------: | :--------: |

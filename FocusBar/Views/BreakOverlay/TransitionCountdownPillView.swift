@@ -35,7 +35,7 @@ struct TransitionCountdownPillView: View {
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
 
             Spacer(minLength: 4)
 
@@ -45,10 +45,10 @@ struct TransitionCountdownPillView: View {
                 }
                 .buttonStyle(.plain)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(.primary)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .background(Color.white.opacity(0.12), in: Capsule())
+                .background(Color.primary.opacity(0.08), in: Capsule())
                 .fixedSize(horizontal: true, vertical: false)
                 .accessibilityLabel("Snooze break 5 minutes")
             }
@@ -58,10 +58,10 @@ struct TransitionCountdownPillView: View {
             }
             .buttonStyle(.plain)
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.85))
+            .foregroundStyle(.primary)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Color.white.opacity(0.12), in: Capsule())
+            .background(Color.primary.opacity(0.08), in: Capsule())
             .fixedSize(horizontal: true, vertical: false)
             .accessibilityLabel("Stop cycle")
             .accessibilityHint("Cancels the countdown and returns to idle Focus")
@@ -81,13 +81,11 @@ struct TransitionCountdownPillView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(width: 396, height: 54)
-        .background(
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: Capsule())
+        .background(.regularMaterial, in: Capsule())
+        .overlay(
             Capsule()
-                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.92))
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                )
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
         )
     }
 }

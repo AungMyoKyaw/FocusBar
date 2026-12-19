@@ -206,7 +206,7 @@ struct ChronographTransportControls: View {
                 } label: {
                     Image(systemName: "forward.end.fill")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary.opacity(0.75))
                         .frame(width: 36, height: 36)
                         .contentShape(Circle())
                 }
@@ -255,7 +255,7 @@ private struct StopCircleButton: View {
         Button(role: .destructive, action: action) {
             Image(systemName: "stop.fill")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(isHovered ? .red : .secondary)
+                .foregroundStyle(isHovered ? .white : .primary.opacity(0.75))
                 .frame(width: 36, height: 36)
                 .contentShape(Circle())
         }

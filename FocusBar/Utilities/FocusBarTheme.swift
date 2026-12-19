@@ -36,7 +36,16 @@ extension View {
                     )
             )
         if #available(macOS 26, *), tint == nil {
-            base.glassEffect(.regular.interactive(interactive), in: Capsule())
+            self
+                .background {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.06))
+                        .glassEffect(.regular.interactive(interactive), in: Capsule())
+                }
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                )
         } else {
             base
         }

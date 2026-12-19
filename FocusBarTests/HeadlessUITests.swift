@@ -275,4 +275,125 @@ final class HeadlessUITests: XCTestCase {
 
         vm.stopCycle()
     }
+
+    private func renderOffscreenOpaque<V: View>(
+        _ view: V,
+        size: CGSize,
+        appearance: NSAppearance.Name
+    ) -> NSBitmapImageRep {
+        let bgColor: NSColor = appearance == .darkAqua
+            ? NSColor(calibratedWhite: 0.12, alpha: 1.0)
+            : NSColor(calibratedWhite: 0.96, alpha: 1.0)
+        return renderOffscreen(
+            view
+                .background(Color(nsColor: bgColor))
+                .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light),
+            size: size,
+            appearance: appearance
+        )
+    }
+
+    func testMainWindowRendersAcrossSectionsAndAppearancesOffscreen() throws {
+        let container = makeInMemoryContainer()
+        let vm = makeTimerViewModel(container: container)
+
+        struct SeedEntry {
+            let daysAgo: Int
+            let count: Int
+            let title: String
+            let tag: String
+        }
+        let sessionCounts: [SeedEntry] = [
+            SeedEntry(daysAgo: 0, count: 4, title: "Ship Main Window", tag: "Coding"),
+            SeedEntry(daysAgo: 1, count: 2, title: "Fix Break Overlay", tag: "Coding"),
+            SeedEntry(daysAgo: 2, count: 5, title: "Design System Audit", tag: "Design"),
+            SeedEntry(daysAgo: 4, count: 1, title: "Sprint Notes", tag: "Writing"),
+            SeedEntry(daysAgo: 6, count: 3, title: "Code Review", tag: "Coding"),
+            SeedEntry(daysAgo: 10, count: 2, title: "Architecture Doc", tag: "Writing"),
+            SeedEntry(daysAgo: 14, count: 6, title: "Deep Focus Sprint", tag: "Coding"),
+            SeedEntry(daysAgo: 21, count: 3, title: "Heatmap Upgrade", tag: "Design"),
+            SeedEntry(daysAgo: 35, count: 2, title: "Weekly Planning", tag: "Planning")
+        ]
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        for entry in sessionCounts {
+            if let day = cal.date(byAdding: .day, value: -entry.daysAgo, to: today) {
+                for idx in 0..<entry.count {
+                    let start = cal.date(byAdding: .hour, value: 9 + (idx % 8), to: day) ?? day
+                    let session = Session(
+                        startTime: start,
+                        duration: 1500,
+                        type: .pomodoro,
+                        completed: true,
+                        xpEarned: 25,
+                        taskTitle: entry.title,
+                        tag: entry.tag
+                    )
+                    container.mainContext.insert(session)
+                }
+            }
+        }
+        try container.mainContext.save()
+
+        for section in MainWindowSection.allCases {
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                renderOffscreenOpaque(
+                    MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: section)
+                        .modelContainer(container),
+                    size: CGSize(width: 1040, height: 680),
+                    appearance: appearance
+                )
+            }
+        }
+
+        renderOffscreenOpaque(
+            MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .statistics)
+                .modelContainer(container),
+            size: CGSize(width: 990, height: 600),
+            appearance: .darkAqua
+        )
+
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            renderOffscreenOpaque(
+                MenuBarView(timerViewModel: vm)
+                    .modelContainer(container),
+                size: CGSize(width: 352, height: 560),
+                appearance: appearance
+            )
+
+            let pillState = BreakOverlayState()
+            pillState.phase = .warning(10)
+            pillState.canSnooze = true
+            renderOffscreen(
+                TransitionCountdownPillView(
+                    timerViewModel: vm,
+                    overlayState: pillState,
+                    onStartNow: {},
+                    onSnooze: {},
+                    onStop: {}
+                ),
+                size: CGSize(width: 396, height: 54),
+                appearance: appearance
+            )
+
+            let overlayState = BreakOverlayState()
+            overlayState.phase = .active
+            overlayState.strictness = .friction
+            overlayState.canSnooze = true
+            renderOffscreen(
+                BreakOverlayView(
+                    timerViewModel: vm,
+                    overlayState: overlayState,
+                    onSnooze: {},
+                    onSkipBreak: {},
+                    onStartNextFocus: {},
+                    onStopCycle: {},
+                    onDismiss: {}
+                )
+                .modelContainer(container),
+                size: CGSize(width: 820, height: 620),
+                appearance: appearance
+            )
+        }
+    }
 }

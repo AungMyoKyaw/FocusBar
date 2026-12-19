@@ -49,6 +49,9 @@ final class SettingsViewModel {
     var floatingWidgetSize: String {
         didSet { defaults.set(floatingWidgetSize, forKey: UserDefaultsKeys.floatingWidgetSize) }
     }
+    var openMainWindowOnLaunch: Bool {
+        didSet { defaults.set(openMainWindowOnLaunch, forKey: UserDefaultsKeys.openMainWindowOnLaunch) }
+    }
 
     var soundEnabled: Bool {
         didSet { defaults.set(soundEnabled, forKey: UserDefaultsKeys.soundEnabled) }
@@ -167,6 +170,7 @@ final class SettingsViewModel {
         self.menuBarDisplayMode = defaults.string(forKey: UserDefaultsKeys.menuBarDisplayMode) ?? MenuBarDisplayMode.timerText.rawValue
         self.showEndTimeInMenuBar = Self.boolValue(defaults, key: UserDefaultsKeys.showEndTimeInMenuBar, default: false)
         self.floatingWidgetSize = defaults.string(forKey: UserDefaultsKeys.floatingWidgetSize) ?? FloatingWidgetSize.compact.rawValue
+        self.openMainWindowOnLaunch = Self.boolValue(defaults, key: UserDefaultsKeys.openMainWindowOnLaunch, default: true)
 
         self.soundEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.soundEnabled, default: true)
         self.bannerEnabled = Self.boolValue(defaults, key: UserDefaultsKeys.bannerEnabled, default: true)
@@ -214,6 +218,7 @@ final class SettingsViewModel {
         dailyGoal = Self.intValue(defaults, key: UserDefaultsKeys.dailyGoal, default: Constants.defaultDailyGoal)
         ambientSoundMode = defaults.string(forKey: UserDefaultsKeys.ambientSoundMode) ?? AmbientSoundMode.off.rawValue
         floatingWidgetSize = defaults.string(forKey: UserDefaultsKeys.floatingWidgetSize) ?? FloatingWidgetSize.compact.rawValue
+        openMainWindowOnLaunch = Self.boolValue(defaults, key: UserDefaultsKeys.openMainWindowOnLaunch, default: true)
         distractionGuardMode = defaults.string(forKey: UserDefaultsKeys.distractionGuardMode) ?? DistractionGuardMode.shield.rawValue
         blockedBundleIDs = defaults.string(forKey: UserDefaultsKeys.blockedBundleIDs) ?? ""
         customPresets = TimerPreset.loadCustomPresets(from: defaults)

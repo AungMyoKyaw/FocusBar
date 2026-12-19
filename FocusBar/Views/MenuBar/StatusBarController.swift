@@ -165,7 +165,7 @@ final class StatusBarController: NSObject {
         if !popover.isShown {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 
@@ -194,7 +194,7 @@ final class StatusBarController: NSObject {
             popover.behavior = .transient
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 
@@ -235,6 +235,7 @@ final class StatusBarController: NSObject {
         menu.addItem(makeMenuItem(floatTitle, action: #selector(menuToggleFloating)))
 
         menu.addItem(.separator())
+        menu.addItem(makeMenuItem("Open FocusBar...", action: #selector(menuOpenMain), keyEquivalent: "0"))
         menu.addItem(makeMenuItem("Statistics...", action: #selector(menuOpenStats)))
         menu.addItem(makeMenuItem("Achievements...", action: #selector(menuOpenAchievements)))
         menu.addItem(makeMenuItem("Settings...", action: #selector(menuOpenSettings), keyEquivalent: ","))
@@ -258,6 +259,7 @@ final class StatusBarController: NSObject {
     @objc private func menuSkip() { timerViewModel.skip() }
     @objc private func menuStopCycle() { timerViewModel.stopCycle() }
     @objc private func menuToggleFloating() { timerViewModel.toggleFloatingTimer() }
+    @objc private func menuOpenMain() { onOpenWindow("main") }
     @objc private func menuOpenStats() { onOpenWindow("stats") }
     @objc private func menuOpenAchievements() { onOpenWindow("achievements") }
     @objc private func menuOpenSettings() { onOpenWindow("settings") }

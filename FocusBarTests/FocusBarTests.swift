@@ -484,7 +484,8 @@ struct V2FeatureTests {
         #expect(vm.totalSessions == 1)
         #expect(vm.taskBreakdown.first?.title == "Architecture")
         #expect(vm.taskBreakdown.first?.minutes == 45)
-        #expect(vm.heatmapDays.count == 112)
+        #expect(vm.heatmapWeeks.count == 26)
+        #expect(vm.heatmapDays.count >= 176 && vm.heatmapDays.count <= 182)
         #expect(vm.heatmapDays.last?.count == 1)
 
         if let saved = vm.sessions.first {

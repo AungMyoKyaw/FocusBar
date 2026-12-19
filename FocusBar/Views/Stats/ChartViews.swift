@@ -130,36 +130,139 @@ struct TaskBreakdownChart: View {
 }
 
 struct FocusHeatmapChart: View {
-    let days: [(date: Date, count: Int)]
+    let weeks: [HeatmapWeekColumn]
+    @State private var hoveredDay: HeatmapDayCell?
 
-    private var weeks: [[(date: Date, count: Int)]] {
-        stride(from: 0, to: days.count, by: 7).map { idx in
-            Array(days[idx..<min(idx + 7, days.count)])
+    private static let weekdayLabels: [Int: String] = [
+        0: "Mon",
+        2: "Wed",
+        4: "Fri",
+        6: "Sun"
+    ]
+
+    private var totalSessions: Int {
+        weeks.reduce(0) { total, week in
+            total + week.days.reduce(0) { $0 + ($1.isFuture ? 0 : $1.count) }
         }
     }
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(weeks.indices, id: \.self) { weekIdx in
-                VStack(spacing: 4) {
-                    ForEach(weeks[weekIdx].indices, id: \.self) { dayIdx in
-                        let item = weeks[weekIdx][dayIdx]
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(cellColor(for: item.count))
-                            .frame(width: 12, height: 12)
-                            .help("\(item.date.formatted(date: .abbreviated, time: .omitted)): \(item.count) sessions")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Color.clear
+                    .frame(width: 26, height: 14)
+
+                HStack(spacing: 4) {
+                    ForEach(weeks) { week in
+                        Color.clear
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 14)
+                            .overlay(alignment: .leading) {
+                                if let monthLabel = week.monthLabel {
+                                    Text(monthLabel)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                            }
                     }
                 }
             }
+
+            HStack(alignment: .top, spacing: 6) {
+                VStack(spacing: 4) {
+                    ForEach(0..<7, id: \.self) { rowIdx in
+                        Text(Self.weekdayLabels[rowIdx] ?? "")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 26, alignment: .leading)
+                            .frame(maxHeight: .infinity)
+                    }
+                }
+
+                HStack(spacing: 4) {
+                    ForEach(weeks) { week in
+                        VStack(spacing: 4) {
+                            ForEach(week.days) { day in
+                                heatmapCell(for: day)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                if let hoveredDay {
+                    let unit = hoveredDay.count == 1 ? "session" : "sessions"
+                    Text("\(hoveredDay.date.formatted(date: .abbreviated, time: .omitted)) · \(hoveredDay.count) \(unit)")
+                        .font(.caption2.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                } else {
+                    Text("\(totalSessions) focus \(totalSessions == 1 ? "session" : "sessions") in the last \(weeks.count) weeks")
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 4) {
+                    Text("Less")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    ForEach([0, 1, 3, 5], id: \.self) { sampleCount in
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .fill(cellColor(for: sampleCount, isFuture: false))
+                            .frame(width: 10, height: 10)
+                    }
+
+                    Text("More")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 2)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Activity heatmap showing \(totalSessions) focus sessions over the last \(weeks.count) weeks")
     }
 
-    private func cellColor(for count: Int) -> Color {
+    @ViewBuilder
+    private func heatmapCell(for day: HeatmapDayCell) -> some View {
+        let isHovered = !day.isFuture && hoveredDay?.id == day.id
+        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+            .fill(cellColor(for: day.count, isFuture: day.isFuture))
+            .aspectRatio(1, contentMode: .fit)
+            .overlay(
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(isHovered ? 0.45 : 0), lineWidth: 1)
+            )
+            .onHover { hovering in
+                guard !day.isFuture else { return }
+                if hovering {
+                    hoveredDay = day
+                } else if hoveredDay?.id == day.id {
+                    hoveredDay = nil
+                }
+            }
+            .help(
+                day.isFuture
+                    ? ""
+                    : "\(day.date.formatted(date: .abbreviated, time: .omitted)): \(day.count) \(day.count == 1 ? "session" : "sessions")"
+            )
+    }
+
+    private func cellColor(for count: Int, isFuture: Bool) -> Color {
+        if isFuture {
+            return Color.primary.opacity(0.025)
+        }
         switch count {
-        case 0: return Color.primary.opacity(0.06)
-        case 1...2: return FocusBarTheme.focusAccent.opacity(0.35)
-        case 3...4: return FocusBarTheme.focusAccent.opacity(0.65)
+        case 0: return Color.primary.opacity(0.07)
+        case 1...2: return FocusBarTheme.focusAccent.opacity(0.38)
+        case 3...4: return FocusBarTheme.focusAccent.opacity(0.68)
         default: return FocusBarTheme.focusAccent
         }
     }

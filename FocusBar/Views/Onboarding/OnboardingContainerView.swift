@@ -5,8 +5,18 @@ struct OnboardingContainerView: View {
     @Environment(\.dismiss) private var dismiss
     var onDismiss: (() -> Void)?
 
-    init(defaults: UserDefaults = .standard, onDismiss: (() -> Void)? = nil) {
-        _viewModel = State(initialValue: OnboardingViewModel(defaults: defaults))
+    init(
+        defaults: UserDefaults = .standard,
+        initialStep: OnboardingStep = .welcome,
+        notificationStatus: PermissionStatus = .unknown,
+        reminderStatus: PermissionStatus = .unknown,
+        onDismiss: (() -> Void)? = nil
+    ) {
+        let vm = OnboardingViewModel(defaults: defaults)
+        vm.currentStep = initialStep
+        vm.notificationStatus = notificationStatus
+        vm.reminderStatus = reminderStatus
+        _viewModel = State(initialValue: vm)
         self.onDismiss = onDismiss
     }
 

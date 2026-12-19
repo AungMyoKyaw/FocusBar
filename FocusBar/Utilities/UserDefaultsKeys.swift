@@ -22,6 +22,7 @@ nonisolated enum UserDefaultsKeys {
 
     static let menuBarDisplayMode = "focusBar.display.menuBarMode"
     static let showEndTimeInMenuBar = "focusBar.display.showEndTime"
+    static let openMainWindowOnLaunch = "focusBar.display.openMainWindowOnLaunch"
 
     static let floatingWidgetSize = "focusBar.floating.size"
     static let floatingWidgetOriginX = "focusBar.floating.originX"

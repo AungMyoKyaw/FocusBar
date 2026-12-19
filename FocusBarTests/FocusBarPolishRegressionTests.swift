@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import AppKit
 @testable import FocusBar
 
 @MainActor
@@ -372,5 +373,85 @@ final class FocusBarPolishRegressionTests: XCTestCase {
         XCTAssertEqual(defaults.integer(forKey: UserDefaultsKeys.pomodoroDuration), 180)
         XCTAssertEqual(defaults.integer(forKey: UserDefaultsKeys.currentLevel), 30)
         XCTAssertEqual(defaults.integer(forKey: UserDefaultsKeys.dailyGoal), 1)
+    }
+
+    func testMainWindowLaunchPreferenceReopenAndOpenURLRouting() throws {
+        XCTAssertTrue(FocusBarAppDelegate.shouldOpenMainWindowOnLaunch(defaults: defaults))
+        XCTAssertFalse(
+            FocusBarAppDelegate.shouldOpenMainWindowOnLaunch(defaults: defaults, arguments: ["--background"])
+        )
+
+        let settingsVM = SettingsViewModel(defaults: defaults)
+        XCTAssertTrue(settingsVM.openMainWindowOnLaunch)
+        settingsVM.openMainWindowOnLaunch = false
+        XCTAssertFalse(FocusBarAppDelegate.shouldOpenMainWindowOnLaunch(defaults: defaults))
+
+        let delegate = FocusBarAppDelegate()
+        XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApp))
+
+        XCTAssertTrue(delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false))
+        XCTAssertEqual(delegate.lastRequestedWindowID, "main")
+
+        let freshDelegate = FocusBarAppDelegate()
+        let vm = TimerViewModel(
+            timerService: TimerService(defaults: defaults, debounceInterval: 0),
+            notificationService: NotificationService(defaults: defaults),
+            gamificationViewModel: GamificationViewModel(defaults: defaults),
+            hotkeyService: GlobalHotkeyService(defaults: defaults),
+            defaults: defaults
+        )
+        let openURL = try XCTUnwrap(URL(string: "focusbar://open"))
+        freshDelegate.handleURL(openURL, timerViewModel: vm)
+        XCTAssertEqual(freshDelegate.lastRequestedWindowID, "main")
+
+        freshDelegate.routeUserWindowRequest(id: "settings")
+        XCTAssertEqual(freshDelegate.mainNavigationState.selectedSection, .settings)
+        XCTAssertEqual(freshDelegate.lastRequestedWindowID, "main")
+
+        freshDelegate.routeUserWindowRequest(id: "achievements")
+        XCTAssertEqual(freshDelegate.mainNavigationState.selectedSection, .achievements)
+        XCTAssertEqual(freshDelegate.lastRequestedWindowID, "main")
+
+        freshDelegate.routeUserWindowRequest(id: "stats")
+        XCTAssertEqual(freshDelegate.mainNavigationState.selectedSection, .statistics)
+        XCTAssertEqual(freshDelegate.lastRequestedWindowID, "main")
+    }
+
+    func testHeatmapWeeksAreMondayAlignedAndFlagFutureDays() throws {
+        let container = makeInMemoryContainer()
+        let context = container.mainContext
+        let statsVM = StatsViewModel(defaults: defaults)
+        var cal = Calendar.current
+        cal.firstWeekday = 2
+        let today = cal.startOfDay(for: Date())
+        let threeWeeksAgo = try XCTUnwrap(cal.date(byAdding: .day, value: -21, to: today))
+
+        statsVM.addManualSession(durationMinutes: 25, taskTitle: "Today Task", tag: "Coding", notes: "", date: today, modelContext: context)
+        statsVM.addManualSession(durationMinutes: 25, taskTitle: "Old Task", tag: "Coding", notes: "", date: threeWeeksAgo, modelContext: context)
+        statsVM.addManualSession(durationMinutes: 25, taskTitle: "Old Task 2", tag: "Coding", notes: "", date: threeWeeksAgo, modelContext: context)
+
+        let weeks = statsVM.heatmapWeeks
+        XCTAssertEqual(weeks.count, 26)
+        XCTAssertTrue(weeks.allSatisfy { $0.days.count == 7 })
+
+        // Every column starts on Monday (weekday == 2) and ends on Sunday (weekday == 1).
+        for week in weeks {
+            XCTAssertEqual(cal.component(.weekday, from: week.days[0].date), 2)
+            XCTAssertEqual(cal.component(.weekday, from: week.days[6].date), 1)
+        }
+
+        let allDays = weeks.flatMap(\.days)
+        let todayCell = try XCTUnwrap(allDays.first(where: { cal.isDate($0.date, inSameDayAs: today) }))
+        XCTAssertFalse(todayCell.isFuture)
+        XCTAssertEqual(todayCell.count, 1)
+
+        let pastCell = try XCTUnwrap(allDays.first(where: { cal.isDate($0.date, inSameDayAs: threeWeeksAgo) }))
+        XCTAssertFalse(pastCell.isFuture)
+        XCTAssertEqual(pastCell.count, 2)
+
+        for cell in allDays where cell.date > today {
+            XCTAssertTrue(cell.isFuture)
+            XCTAssertEqual(cell.count, 0)
+        }
     }
 }

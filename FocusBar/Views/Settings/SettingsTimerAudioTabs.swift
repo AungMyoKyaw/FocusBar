@@ -42,6 +42,11 @@ struct SettingsTimerTab: View {
                     TextField("", text: $newPresetName, prompt: Text("New preset name (e.g. Deep Work)"))
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
+                        .onSubmit {
+                            guard !newPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                            viewModel.saveCurrentAsPreset(name: newPresetName)
+                            newPresetName = ""
+                        }
                     Button("Save Current") {
                         viewModel.saveCurrentAsPreset(name: newPresetName)
                         newPresetName = ""

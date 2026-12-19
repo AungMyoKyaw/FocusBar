@@ -453,6 +453,8 @@ struct FloatingTimerView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Cycle widget size")
+                .accessibilityLabel("Cycle floating widget size")
+                .accessibilityHint("Switches between micro, compact, and expanded floating timer sizes")
 
                 Button(action: onClose) {
                     Image(systemName: "xmark")
@@ -461,6 +463,8 @@ struct FloatingTimerView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Hide floating timer")
+                .accessibilityLabel("Hide floating timer")
+                .accessibilityHint("Closes the floating timer widget")
             }
 
             ZStack {
@@ -503,6 +507,7 @@ struct FloatingTimerView: View {
                 .disabled(isIdle && !timerViewModel.breakOverlayController.isTransitionCountdownActive)
                 .help("Stop cycle and return to Focus")
                 .accessibilityLabel("Stop")
+                .accessibilityHint("Stops the timer and returns to Focus")
 
                 Button(action: handlePrimaryAction) {
                     Image(systemName: playPauseIcon)
@@ -512,6 +517,8 @@ struct FloatingTimerView: View {
                         .background(accent, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(timerViewModel.timerState == .running ? "Pause timer" : "Start or resume timer")
+                .accessibilityHint("Controls the active focus or break timer")
 
                 Button {
                     timerViewModel.skip()
@@ -523,6 +530,8 @@ struct FloatingTimerView: View {
                         .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Skip session")
+                .accessibilityHint("Advances to the next session without awarding XP")
             }
         }
         .padding(14)

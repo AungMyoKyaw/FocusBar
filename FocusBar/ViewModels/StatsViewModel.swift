@@ -1,6 +1,20 @@
 import Foundation
 import SwiftData
 
+struct HeatmapDayCell: Equatable, Identifiable {
+    let date: Date
+    let count: Int
+    let isFuture: Bool
+
+    var id: Date { date }
+}
+
+struct HeatmapWeekColumn: Equatable, Identifiable {
+    let id: Int
+    let monthLabel: String?
+    let days: [HeatmapDayCell]
+}
+
 @Observable
 final class StatsViewModel {
     var timeRange: TimeRange = .weekly
@@ -54,7 +68,7 @@ final class StatsViewModel {
             sessions = []
         }
 
-        let heatmapStart = cal.date(byAdding: .day, value: -112, to: cal.startOfDay(for: now)) ?? now
+        let heatmapStart = cal.date(byAdding: .day, value: -189, to: cal.startOfDay(for: now)) ?? now
         let heatmapDescriptor = FetchDescriptor<Session>(
             predicate: #Predicate { $0.startTime >= heatmapStart && $0.completed == true }
         )
@@ -186,17 +200,66 @@ final class StatsViewModel {
             .sorted { $0.minutes > $1.minutes }
     }
 
-    var heatmapDays: [(date: Date, count: Int)] {
-        let cal = Calendar.current
+    private static let heatmapMonthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM"
+        return formatter
+    }()
+
+    var heatmapWeeks: [HeatmapWeekColumn] {
+        var cal = Calendar.current
+        cal.firstWeekday = 2 // Monday
         let today = cal.startOfDay(for: Date())
         var countsByDay = [Date: Int]()
         for session in allSessionsForHeatmap where session.type == SessionType.pomodoro.rawValue {
             let day = cal.startOfDay(for: session.startTime)
             countsByDay[day, default: 0] += 1
         }
-        return (0..<112).reversed().compactMap { offset -> (date: Date, count: Int)? in
-            guard let day = cal.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            return (date: day, count: countsByDay[day] ?? 0)
+
+        let currentWeekInterval = cal.dateInterval(of: .weekOfYear, for: today)
+        let currentWeekStart = currentWeekInterval?.start ?? today
+        let weekCount = 26
+
+        var rawWeeks = [(start: Date, days: [HeatmapDayCell], monthLabel: String?)]()
+        var previousMonth: Int?
+
+        for index in (0..<weekCount).reversed() {
+            guard let weekStart = cal.date(byAdding: .weekOfYear, value: -index, to: currentWeekStart) else {
+                continue
+            }
+            var days = [HeatmapDayCell]()
+            for dayOffset in 0..<7 {
+                guard let day = cal.date(byAdding: .day, value: dayOffset, to: weekStart) else {
+                    continue
+                }
+                let dayStart = cal.startOfDay(for: day)
+                let isFuture = dayStart > today
+                days.append(HeatmapDayCell(date: dayStart, count: isFuture ? 0 : (countsByDay[dayStart] ?? 0), isFuture: isFuture))
+            }
+
+            let month = cal.component(.month, from: weekStart)
+            let label: String?
+            if month != previousMonth {
+                label = Self.heatmapMonthFormatter.string(from: weekStart)
+                previousMonth = month
+            } else {
+                label = nil
+            }
+            rawWeeks.append((start: weekStart, days: days, monthLabel: label))
         }
+
+        // Prevent adjacent month-label overlap when column 1 starts a new month right next to column 0.
+        if rawWeeks.count >= 2, rawWeeks[1].monthLabel != nil {
+            rawWeeks[0].monthLabel = nil
+        }
+
+        return rawWeeks.enumerated().map { idx, week in
+            HeatmapWeekColumn(id: idx, monthLabel: week.monthLabel, days: week.days)
+        }
+    }
+
+    var heatmapDays: [(date: Date, count: Int)] {
+        let nonFuture = heatmapWeeks.flatMap(\.days).filter { !$0.isFuture }
+        return nonFuture.map { (date: $0.date, count: $0.count) }
     }
 }

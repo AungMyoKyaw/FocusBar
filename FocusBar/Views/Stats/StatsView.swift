@@ -3,6 +3,7 @@ import SwiftData
 
 struct StatsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Query private var observedSessions: [Session]
     @State private var viewModel: StatsViewModel
     @State private var showingManualEntry = false
 
@@ -59,7 +60,7 @@ struct StatsView: View {
                 }
 
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 120), spacing: 10)],
+                    columns: Array(repeating: GridItem(.flexible(minimum: 96), spacing: 10), count: 5),
                     spacing: 10
                 ) {
                     StatCard(
@@ -112,9 +113,9 @@ struct StatsView: View {
                     .accessibilityLabel("Focus score: \(viewModel.focusScore) out of 100")
                 }
 
-                if !viewModel.heatmapDays.isEmpty {
-                    DashboardChartCard(title: "16-Week Activity", badge: "Last 112 days") {
-                        FocusHeatmapChart(days: viewModel.heatmapDays)
+                if !viewModel.heatmapWeeks.isEmpty {
+                    DashboardChartCard(title: "26-Week Activity", badge: "Last 26 weeks") {
+                        FocusHeatmapChart(weeks: viewModel.heatmapWeeks)
                     }
                 }
 
@@ -223,6 +224,9 @@ struct StatsView: View {
         }
         .onAppear { viewModel.loadStats(modelContext: modelContext) }
         .onChange(of: viewModel.timeRange) { viewModel.loadStats(modelContext: modelContext) }
+        .onChange(of: observedSessions.count) { _, _ in
+            viewModel.loadStats(modelContext: modelContext)
+        }
     }
 
     private var emptyStateCard: some View {
@@ -308,17 +312,19 @@ struct StatCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 4) {
                 Text(title)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
 
-                Spacer()
+                Spacer(minLength: 2)
 
                 Image(systemName: icon)
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(accent)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 22, height: 22)
                     .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
 
@@ -334,9 +340,11 @@ struct StatCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(12)
         .focusCardSurface()
     }
 }

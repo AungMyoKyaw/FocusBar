@@ -64,6 +64,7 @@ struct BreakOverlayView: View {
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.colorScheme, .dark)
     }
 
     private var activeBreakContent: some View {
@@ -534,5 +535,6 @@ struct SecondaryBreakOverlayView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.colorScheme, .dark)
     }
 }
