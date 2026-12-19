@@ -8,6 +8,9 @@ import AppKit
 final class AppStoreScreenshotCaptureTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!
+    private let desktopScale: CGFloat = 3.0 // 1280 x 800 pt -> 3840 x 2400 px (True 4K 16:10)
+    private let rawScale: CGFloat = 4.0 // Ultra-crisp 4x HiDPI raw assets
+    private let desktop4KSize = CGSize(width: 1280, height: 800)
 
     override func setUp() async throws {
         try await super.setUp()
@@ -82,7 +85,6 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             let startOfDay = calendar.startOfDay(for: dayDate)
             let weekday = calendar.component(.weekday, from: startOfDay)
             let isWeekend = (weekday == 1 || weekday == 7)
-
             let count: Int
             if dayOffset < recentCounts.count {
                 count = recentCounts[dayOffset]
@@ -115,15 +117,15 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
                 totalMinutes += 25
                 totalXP += 35
             }
-
-            let daily = DailyStats(
-                date: startOfDay,
-                pomodorosCompleted: count,
-                totalFocusMinutes: totalMinutes,
-                streakMaintained: count >= 4,
-                xpEarned: totalXP
+            container.mainContext.insert(
+                DailyStats(
+                    date: startOfDay,
+                    pomodorosCompleted: count,
+                    totalFocusMinutes: totalMinutes,
+                    streakMaintained: count >= 4,
+                    xpEarned: totalXP
+                )
             )
-            container.mainContext.insert(daily)
         }
 
         let unlockedIds = [
@@ -134,75 +136,7 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             let unlockedDate = calendar.date(byAdding: .day, value: -idx, to: now) ?? now
             container.mainContext.insert(Achievement(type: id, unlockedAt: unlockedDate))
         }
-
         try container.mainContext.save()
-    }
-
-    private func renderRetinaOffscreen<V: View>(
-        _ view: V,
-        size: CGSize,
-        appearance: NSAppearance.Name = .aqua,
-        opaqueBackground: NSColor? = .windowBackgroundColor
-    ) throws -> Data {
-        let resolvedAppearance = NSAppearance(named: appearance)
-        let colorScheme: ColorScheme = appearance == .darkAqua ? .dark : .light
-        let styledView = view.environment(\.colorScheme, colorScheme)
-        let hostingView = NSHostingView(rootView: styledView)
-        hostingView.appearance = resolvedAppearance
-        hostingView.frame = NSRect(origin: .zero, size: size)
-
-        // Attach to an unordered offscreen window so AppKit/SwiftUI never steals focus or shows UI.
-        let offscreenWindow = NSWindow(
-            contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: size),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        offscreenWindow.isReleasedWhenClosed = false
-        offscreenWindow.appearance = resolvedAppearance
-        offscreenWindow.backgroundColor = opaqueBackground ?? .clear
-        offscreenWindow.isOpaque = (opaqueBackground != nil)
-        offscreenWindow.contentView = hostingView
-        defer { offscreenWindow.close() }
-
-        hostingView.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
-        hostingView.layoutSubtreeIfNeeded()
-        hostingView.displayIfNeeded()
-
-        let scale = 2
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: Int(size.width) * scale,
-            pixelsHigh: Int(size.height) * scale,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else {
-            throw NSError(domain: "AppStoreScreenshotCaptureTests", code: 1)
-        }
-        rep.size = size
-
-        if let opaqueBackground, let ctx = NSGraphicsContext(bitmapImageRep: rep) {
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = ctx
-            resolvedAppearance?.performAsCurrentDrawingAppearance {
-                opaqueBackground.setFill()
-                NSRect(origin: .zero, size: size).fill()
-            }
-            NSGraphicsContext.restoreGraphicsState()
-        }
-
-        hostingView.cacheDisplay(in: hostingView.bounds, to: rep)
-
-        guard let pngData = rep.representation(using: .png, properties: [:]) else {
-            throw NSError(domain: "AppStoreScreenshotCaptureTests", code: 2)
-        }
-        return pngData
     }
 
     private func saveScreenshot(_ data: Data, named attachmentName: String) {
@@ -212,8 +146,82 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
         add(attachment)
     }
 
-    private func darkWindowColor() -> NSColor {
-        NSColor(calibratedWhite: 0.12, alpha: 1.0)
+    private func render4KWindow<V: View>(
+        _ content: V,
+        title: String,
+        windowSize: CGSize,
+        desktopHeight: CGFloat = 800,
+        statusSymbol: String = "timer",
+        statusTitle: String = "",
+        isDark: Bool = false
+    ) throws -> Data {
+        let sceneSize = CGSize(width: desktop4KSize.width, height: max(800, desktopHeight))
+        let appearance: NSAppearance.Name = isDark ? .darkAqua : .aqua
+        let bgNSColor = isDark
+            ? NSColor(calibratedRed: 0.085, green: 0.095, blue: 0.115, alpha: 1.0)
+            : NSColor(calibratedRed: 0.905, green: 0.915, blue: 0.935, alpha: 1.0)
+
+        let scene = MacBook4KDesktopScene(
+            statusSymbol: statusSymbol,
+            statusTitle: statusTitle,
+            highlightStatusItem: false,
+            isDark: isDark,
+            showMenuBar: true,
+            desktopSize: sceneSize
+        ) {
+            MacOSWindowChrome(title: title, isDark: isDark) {
+                content.frame(width: windowSize.width, height: windowSize.height)
+            }
+            .padding(.vertical, 20)
+        }
+        return try renderHiDPIOffscreen(
+            scene,
+            size: sceneSize,
+            scale: desktopScale,
+            appearance: appearance,
+            opaqueBackground: bgNSColor
+        )
+    }
+
+    private func render4KPopover<V: View>(
+        _ content: V,
+        popoverSize: CGSize,
+        statusSymbol: String = "timer",
+        statusTitle: String = "",
+        isDark: Bool = false
+    ) throws -> Data {
+        let appearance: NSAppearance.Name = isDark ? .darkAqua : .aqua
+        let bgNSColor = isDark
+            ? NSColor(calibratedRed: 0.085, green: 0.095, blue: 0.115, alpha: 1.0)
+            : NSColor(calibratedRed: 0.905, green: 0.915, blue: 0.935, alpha: 1.0)
+
+        let scene = MacBook4KDesktopScene(
+            statusSymbol: statusSymbol,
+            statusTitle: statusTitle,
+            highlightStatusItem: true,
+            isDark: isDark,
+            showMenuBar: true,
+            desktopSize: desktop4KSize
+        ) {
+            HStack {
+                Spacer()
+                VStack {
+                    MacOSPopoverChrome(isDark: isDark) {
+                        content.frame(width: popoverSize.width, height: popoverSize.height)
+                    }
+                    .padding(.top, 4)
+                    .padding(.trailing, 32)
+                    Spacer()
+                }
+            }
+        }
+        return try renderHiDPIOffscreen(
+            scene,
+            size: desktop4KSize,
+            scale: desktopScale,
+            appearance: appearance,
+            opaqueBackground: bgNSColor
+        )
     }
 
     func testCaptureAllAppStoreRawScenarios() throws {
@@ -235,55 +243,59 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
     }
 
     private func captureMainWindowScreenshots(vm: TimerViewModel, container: ModelContainer) throws {
-        let size = CGSize(width: 1040, height: 680)
+        let size = CGSize(width: 1120, height: 690)
         vm.stopCycle()
 
-        let statsLight = try renderRetinaOffscreen(
-            MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .statistics)
-                .modelContainer(container),
-            size: size,
-            appearance: .aqua,
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KWindow(
+                MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .statistics).modelContainer(container),
+                title: "FocusBar",
+                windowSize: size,
+                statusTitle: ""
+            ),
+            named: "screenshots__main-window-statistics.png"
         )
-        saveScreenshot(statsLight, named: "screenshots__main-window-statistics.png")
-
-        let statsDark = try renderRetinaOffscreen(
-            MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .statistics)
-                .modelContainer(container),
-            size: size,
-            appearance: .darkAqua,
-            opaqueBackground: darkWindowColor()
+        saveScreenshot(
+            try render4KWindow(
+                MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .statistics).modelContainer(container),
+                title: "FocusBar",
+                windowSize: size,
+                statusTitle: "",
+                isDark: true
+            ),
+            named: "screenshots__main-window-statistics-dark.png"
         )
-        saveScreenshot(statsDark, named: "screenshots__main-window-statistics-dark.png")
-
-        let achievementsPng = try renderRetinaOffscreen(
-            MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .achievements)
-                .modelContainer(container),
-            size: size,
-            appearance: .aqua,
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KWindow(
+                MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .achievements).modelContainer(container),
+                title: "FocusBar",
+                windowSize: size,
+                statusTitle: ""
+            ),
+            named: "screenshots__main-window-achievements.png"
         )
-        saveScreenshot(achievementsPng, named: "screenshots__main-window-achievements.png")
-
-        let settingsPng = try renderRetinaOffscreen(
-            MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .settings)
-                .modelContainer(container),
-            size: size,
-            appearance: .aqua,
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KWindow(
+                MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .settings).modelContainer(container),
+                title: "FocusBar",
+                windowSize: size,
+                statusTitle: ""
+            ),
+            named: "screenshots__main-window-settings.png"
         )
-        saveScreenshot(settingsPng, named: "screenshots__main-window-settings.png")
 
         vm.startFocus(duration: 25)
         vm.timerService.remainingSeconds = 1122
-        let activeFocusPng = try renderRetinaOffscreen(
-            MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .statistics)
-                .modelContainer(container),
-            size: size,
-            appearance: .aqua,
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KWindow(
+                MainWindowView(timerViewModel: vm, defaults: defaults, initialSection: .statistics).modelContainer(container),
+                title: "FocusBar",
+                windowSize: size,
+                statusSymbol: "timer",
+                statusTitle: "18:42"
+            ),
+            named: "screenshots__main-window-active-focus.png"
         )
-        saveScreenshot(activeFocusPng, named: "screenshots__main-window-active-focus.png")
         vm.stopCycle()
     }
 
@@ -291,73 +303,99 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
         let size = CGSize(width: 352, height: 560)
         vm.stopCycle()
 
-        let readyPng = try renderRetinaOffscreen(
+        let rawReady = try renderHiDPIOffscreen(
             MenuBarView(timerViewModel: vm).modelContainer(container),
             size: size,
+            scale: rawScale,
             opaqueBackground: .windowBackgroundColor
         )
-        saveScreenshot(readyPng, named: "raw__01-menubar-ready.png")
-        saveScreenshot(readyPng, named: "screenshots__menubar-timer.png")
+        saveScreenshot(rawReady, named: "raw__01-menubar-ready.png")
+        saveScreenshot(rawReady, named: "screenshots__menubar-timer.png")
+        saveScreenshot(
+            try render4KPopover(MenuBarView(timerViewModel: vm).modelContainer(container), popoverSize: size),
+            named: "screenshots__menubar-timer-4k.png"
+        )
 
         vm.startFocus(duration: 25)
         vm.timerService.remainingSeconds = 1122
-        let activePng = try renderRetinaOffscreen(
+        let rawActive = try renderHiDPIOffscreen(
             MenuBarView(timerViewModel: vm).modelContainer(container),
             size: size,
+            scale: rawScale,
             opaqueBackground: .windowBackgroundColor
         )
-        saveScreenshot(activePng, named: "raw__02-active-pomodoro.png")
-        saveScreenshot(activePng, named: "screenshots__menubar-active.png")
+        saveScreenshot(rawActive, named: "raw__02-active-pomodoro.png")
+        saveScreenshot(rawActive, named: "screenshots__menubar-active.png")
+        saveScreenshot(
+            try render4KPopover(
+                MenuBarView(timerViewModel: vm).modelContainer(container),
+                popoverSize: size,
+                statusTitle: "18:42"
+            ),
+            named: "screenshots__menubar-active-4k.png"
+        )
 
         vm.pause()
-        let pausedPng = try renderRetinaOffscreen(
-            MenuBarView(timerViewModel: vm).modelContainer(container),
-            size: size,
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KPopover(
+                MenuBarView(timerViewModel: vm).modelContainer(container),
+                popoverSize: size,
+                statusSymbol: "pause.circle",
+                statusTitle: "18:42"
+            ),
+            named: "screenshots__menubar-paused.png"
         )
-        saveScreenshot(pausedPng, named: "screenshots__menubar-paused.png")
 
         vm.timerService.isOvertime = true
         vm.timerService.overtimeSeconds = 135
-        let overtimePng = try renderRetinaOffscreen(
-            MenuBarView(timerViewModel: vm).modelContainer(container),
-            size: size,
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KPopover(
+                MenuBarView(timerViewModel: vm).modelContainer(container),
+                popoverSize: size,
+                statusTitle: "+02:15"
+            ),
+            named: "screenshots__menubar-overtime.png"
         )
-        saveScreenshot(overtimePng, named: "screenshots__menubar-overtime.png")
         vm.stopCycle()
 
         vm.selectSessionType(.shortBreak)
         vm.startFocus(duration: 5)
         vm.timerService.remainingSeconds = 220
-        let shortBreakPng = try renderRetinaOffscreen(
-            MenuBarView(timerViewModel: vm).modelContainer(container),
-            size: size,
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KPopover(
+                MenuBarView(timerViewModel: vm).modelContainer(container),
+                popoverSize: size,
+                statusSymbol: "cup.and.saucer.fill",
+                statusTitle: "03:40"
+            ),
+            named: "screenshots__menubar-short-break.png"
         )
-        saveScreenshot(shortBreakPng, named: "screenshots__menubar-short-break.png")
         vm.stopCycle()
 
         vm.selectSessionType(.longBreak)
         vm.startFocus(duration: 15)
         vm.timerService.remainingSeconds = 735
-        let longBreakPng = try renderRetinaOffscreen(
-            MenuBarView(timerViewModel: vm).modelContainer(container),
-            size: size,
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KPopover(
+                MenuBarView(timerViewModel: vm).modelContainer(container),
+                popoverSize: size,
+                statusSymbol: "leaf.fill",
+                statusTitle: "12:15"
+            ),
+            named: "screenshots__menubar-long-break.png"
         )
-        saveScreenshot(longBreakPng, named: "screenshots__menubar-long-break.png")
         vm.stopCycle()
 
         vm.upcomingMeeting = UpcomingMeeting(title: "Design Sync", startDate: Date().addingTimeInterval(22 * 60))
         vm.pendingIdleTrimSeconds = 360
         vm.completedReminderPrompt = ReminderItem(id: "r1", title: "Ship FocusBar 3.1", listName: "Work", isCompleted: false)
-        let bannersPng = try renderRetinaOffscreen(
-            MenuBarView(timerViewModel: vm).modelContainer(container),
-            size: CGSize(width: 352, height: 680),
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KPopover(
+                MenuBarView(timerViewModel: vm).modelContainer(container),
+                popoverSize: CGSize(width: 352, height: 680)
+            ),
+            named: "screenshots__menubar-banners.png"
         )
-        saveScreenshot(bannersPng, named: "screenshots__menubar-banners.png")
         vm.upcomingMeeting = nil
         vm.dismissIdlePrompt()
         vm.dismissReminderPrompt()
@@ -367,55 +405,95 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
         vm.startFocus(duration: 25)
         vm.timerService.remainingSeconds = 1122
 
-        let microPng = try renderRetinaOffscreen(
-            floatingView(vm: vm, size: .micro).modelContainer(container),
-            size: FloatingWidgetSize.micro.dimensions,
-            opaqueBackground: nil
+        saveScreenshot(
+            try render4KWidgetDesktop(floatingView(vm: vm, size: .micro).modelContainer(container), statusTitle: "18:42"),
+            named: "screenshots__floating-micro.png"
         )
-        saveScreenshot(microPng, named: "screenshots__floating-micro.png")
 
-        let compactPng = try renderRetinaOffscreen(
+        let rawCompact = try renderHiDPIOffscreen(
             floatingView(vm: vm, size: .compact).modelContainer(container),
             size: FloatingWidgetSize.compact.dimensions,
+            scale: rawScale,
             opaqueBackground: nil
         )
-        saveScreenshot(compactPng, named: "raw__04b-floating-timer-compact.png")
-        saveScreenshot(compactPng, named: "screenshots__floating-compact.png")
+        saveScreenshot(rawCompact, named: "raw__04b-floating-timer-compact.png")
+        saveScreenshot(
+            try render4KWidgetDesktop(floatingView(vm: vm, size: .compact).modelContainer(container), statusTitle: "18:42"),
+            named: "screenshots__floating-compact.png"
+        )
 
-        let expandedPng = try renderRetinaOffscreen(
+        let rawExpanded = try renderHiDPIOffscreen(
             floatingView(vm: vm, size: .expanded).modelContainer(container),
             size: FloatingWidgetSize.expanded.dimensions,
+            scale: rawScale,
             opaqueBackground: nil
         )
-        saveScreenshot(expandedPng, named: "raw__04-floating-timer.png")
-        saveScreenshot(expandedPng, named: "screenshots__floating-expanded.png")
+        saveScreenshot(rawExpanded, named: "raw__04-floating-timer.png")
+        saveScreenshot(
+            try render4KWidgetDesktop(floatingView(vm: vm, size: .expanded).modelContainer(container), statusTitle: "18:42"),
+            named: "screenshots__floating-expanded.png"
+        )
         vm.stopCycle()
 
         let pillState = BreakOverlayState()
         pillState.phase = .warning(8)
         pillState.canSnooze = true
-        let breakPillPng = try renderRetinaOffscreen(
-            TransitionCountdownPillView(timerViewModel: vm, overlayState: pillState, onStartNow: {}, onSnooze: {}, onStop: {}),
-            size: CGSize(width: 396, height: 54),
-            opaqueBackground: nil
+        saveScreenshot(
+            try render4KWidgetDesktop(
+                TransitionCountdownPillView(timerViewModel: vm, overlayState: pillState, onStartNow: {}, onSnooze: {}, onStop: {}),
+                statusTitle: "00:00",
+                pinTop: true
+            ),
+            named: "screenshots__transition-pill-break.png"
         )
-        saveScreenshot(breakPillPng, named: "screenshots__transition-pill-break.png")
 
         pillState.phase = .focusCountdown(5)
-        let focusPillPng = try renderRetinaOffscreen(
-            TransitionCountdownPillView(timerViewModel: vm, overlayState: pillState, onStartNow: {}, onSnooze: nil, onStop: {}),
-            size: CGSize(width: 396, height: 54),
-            opaqueBackground: nil
+        saveScreenshot(
+            try render4KWidgetDesktop(
+                TransitionCountdownPillView(timerViewModel: vm, overlayState: pillState, onStartNow: {}, onSnooze: nil, onStop: {}),
+                statusSymbol: "cup.and.saucer.fill",
+                statusTitle: "00:00",
+                pinTop: true
+            ),
+            named: "screenshots__transition-pill-focus.png"
         )
-        saveScreenshot(focusPillPng, named: "screenshots__transition-pill-focus.png")
 
         try captureBreakOverlayVariants(vm: vm, container: container)
     }
 
+    private func render4KWidgetDesktop<V: View>(
+        _ widget: V,
+        statusSymbol: String = "timer",
+        statusTitle: String = "",
+        pinTop: Bool = false
+    ) throws -> Data {
+        let scene = MacBook4KDesktopScene(
+            statusSymbol: statusSymbol,
+            statusTitle: statusTitle,
+            isDark: false,
+            showMenuBar: true,
+            desktopSize: desktop4KSize
+        ) {
+            if pinTop {
+                VStack {
+                    widget.padding(.top, 24)
+                    Spacer()
+                }
+            } else {
+                widget.scaleEffect(1.5)
+            }
+        }
+        return try renderHiDPIOffscreen(
+            scene,
+            size: desktop4KSize,
+            scale: desktopScale,
+            appearance: .aqua,
+            opaqueBackground: NSColor(calibratedRed: 0.905, green: 0.915, blue: 0.935, alpha: 1.0)
+        )
+    }
+
     private func captureBreakOverlayVariants(vm: TimerViewModel, container: ModelContainer) throws {
         let darkBg = NSColor(red: 0.06, green: 0.07, blue: 0.09, alpha: 1.0)
-        let size = CGSize(width: 820, height: 680)
-
         vm.selectSessionType(.shortBreak)
         vm.startFocus(duration: 5)
         vm.timerService.remainingSeconds = 264
@@ -428,61 +506,88 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
         overlayState.earnedXP = 35
 
         overlayState.strictness = .friction
-        let frictionPng = try renderRetinaOffscreen(
-            breakOverlay(vm: vm, state: overlayState).modelContainer(container),
-            size: size,
-            appearance: .darkAqua,
-            opaqueBackground: darkBg
+        saveScreenshot(
+            try renderHiDPIOffscreen(
+                breakOverlay(vm: vm, state: overlayState).modelContainer(container),
+                size: CGSize(width: 680, height: 680),
+                scale: rawScale,
+                appearance: .darkAqua,
+                opaqueBackground: darkBg
+            ),
+            named: "raw__03-break-overlay.png"
         )
-        saveScreenshot(frictionPng, named: "raw__03-break-overlay.png")
-        saveScreenshot(frictionPng, named: "screenshots__break-overlay-friction.png")
+        saveScreenshot(
+            try renderHiDPIOffscreen(
+                breakOverlay(vm: vm, state: overlayState).modelContainer(container),
+                size: desktop4KSize,
+                scale: desktopScale,
+                appearance: .darkAqua,
+                opaqueBackground: darkBg
+            ),
+            named: "screenshots__break-overlay-friction.png"
+        )
 
         overlayState.strictness = .soft
-        let softPng = try renderRetinaOffscreen(
-            breakOverlay(vm: vm, state: overlayState).modelContainer(container),
-            size: size,
-            appearance: .darkAqua,
-            opaqueBackground: darkBg
+        saveScreenshot(
+            try renderHiDPIOffscreen(
+                breakOverlay(vm: vm, state: overlayState).modelContainer(container),
+                size: desktop4KSize,
+                scale: desktopScale,
+                appearance: .darkAqua,
+                opaqueBackground: darkBg
+            ),
+            named: "screenshots__break-overlay-soft.png"
         )
-        saveScreenshot(softPng, named: "screenshots__break-overlay-soft.png")
 
         overlayState.strictness = .hardcore
-        let hardcorePng = try renderRetinaOffscreen(
-            breakOverlay(vm: vm, state: overlayState).modelContainer(container),
-            size: size,
-            appearance: .darkAqua,
-            opaqueBackground: darkBg
+        saveScreenshot(
+            try renderHiDPIOffscreen(
+                breakOverlay(vm: vm, state: overlayState).modelContainer(container),
+                size: desktop4KSize,
+                scale: desktopScale,
+                appearance: .darkAqua,
+                opaqueBackground: darkBg
+            ),
+            named: "screenshots__break-overlay-hardcore.png"
         )
-        saveScreenshot(hardcorePng, named: "screenshots__break-overlay-hardcore.png")
 
         overlayState.phase = .completed(6)
         overlayState.autoStartNextOnComplete = true
-        let completedPng = try renderRetinaOffscreen(
-            breakOverlay(vm: vm, state: overlayState).modelContainer(container),
-            size: size,
-            appearance: .darkAqua,
-            opaqueBackground: darkBg
+        saveScreenshot(
+            try renderHiDPIOffscreen(
+                breakOverlay(vm: vm, state: overlayState).modelContainer(container),
+                size: desktop4KSize,
+                scale: desktopScale,
+                appearance: .darkAqua,
+                opaqueBackground: darkBg
+            ),
+            named: "screenshots__break-overlay-completed.png"
         )
-        saveScreenshot(completedPng, named: "screenshots__break-overlay-completed.png")
 
         overlayState.phase = .active
-        let secondaryPng = try renderRetinaOffscreen(
-            SecondaryBreakOverlayView(timerViewModel: vm, overlayState: overlayState).modelContainer(container),
-            size: CGSize(width: 820, height: 520),
-            appearance: .darkAqua,
-            opaqueBackground: darkBg
+        saveScreenshot(
+            try renderHiDPIOffscreen(
+                SecondaryBreakOverlayView(timerViewModel: vm, overlayState: overlayState).modelContainer(container),
+                size: desktop4KSize,
+                scale: desktopScale,
+                appearance: .darkAqua,
+                opaqueBackground: darkBg
+            ),
+            named: "screenshots__break-overlay-secondary-display.png"
         )
-        saveScreenshot(secondaryPng, named: "screenshots__break-overlay-secondary-display.png")
         vm.stopCycle()
     }
 
     private func captureStatsAndAchievementsScreenshots(container: ModelContainer) throws {
-        let rawStats = try renderRetinaOffscreen(
-            StatsView(defaults: defaults, initialTimeRange: .weekly).modelContainer(container),
-            size: CGSize(width: 780, height: 860),
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try renderHiDPIOffscreen(
+                StatsView(defaults: defaults, initialTimeRange: .weekly).modelContainer(container),
+                size: CGSize(width: 820, height: 860),
+                scale: rawScale,
+                opaqueBackground: .windowBackgroundColor
+            ),
+            named: "raw__05-stats-charts.png"
         )
-        saveScreenshot(rawStats, named: "raw__05-stats-charts.png")
 
         let ranges: [(StatsViewModel.TimeRange, String)] = [
             (.daily, "stats-today.png"),
@@ -492,12 +597,15 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             (.allTime, "stats-all-time.png")
         ]
         for (range, fileName) in ranges {
-            let png = try renderRetinaOffscreen(
-                StatsView(defaults: defaults, initialTimeRange: range).modelContainer(container),
-                size: CGSize(width: 780, height: 920),
-                opaqueBackground: .windowBackgroundColor
+            saveScreenshot(
+                try render4KWindow(
+                    StatsView(defaults: defaults, initialTimeRange: range).modelContainer(container),
+                    title: "Statistics",
+                    windowSize: CGSize(width: 880, height: 920),
+                    desktopHeight: 1020
+                ),
+                named: "screenshots__\(fileName)"
             )
-            saveScreenshot(png, named: "screenshots__\(fileName)")
         }
 
         let filters: [(AchievementsView.Filter, String)] = [
@@ -506,15 +614,25 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             (.locked, "achievements-locked.png")
         ]
         for (filter, fileName) in filters {
-            let png = try renderRetinaOffscreen(
-                AchievementsView(initialFilter: filter).modelContainer(container),
-                size: CGSize(width: 720, height: 640),
-                opaqueBackground: .windowBackgroundColor
-            )
             if filter == .all {
-                saveScreenshot(png, named: "raw__06-achievements.png")
+                saveScreenshot(
+                    try renderHiDPIOffscreen(
+                        AchievementsView(initialFilter: filter).modelContainer(container),
+                        size: CGSize(width: 720, height: 640),
+                        scale: rawScale,
+                        opaqueBackground: .windowBackgroundColor
+                    ),
+                    named: "raw__06-achievements.png"
+                )
             }
-            saveScreenshot(png, named: "screenshots__\(fileName)")
+            saveScreenshot(
+                try render4KWindow(
+                    AchievementsView(initialFilter: filter).modelContainer(container),
+                    title: "Achievements",
+                    windowSize: CGSize(width: 840, height: 680)
+                ),
+                named: "screenshots__\(fileName)"
+            )
         }
     }
 
@@ -538,56 +656,82 @@ final class AppStoreScreenshotCaptureTests: XCTestCase {
             TabCapture(tab: .about, height: 600, fileName: "settings-about.png")
         ]
         for config in tabConfigs {
-            let png = try renderRetinaOffscreen(
+            if config.tab == .timer {
+                saveScreenshot(
+                    try renderHiDPIOffscreen(
+                        SettingsView(timerViewModel: vm, defaults: defaults, initialTab: .timer).modelContainer(container),
+                        size: CGSize(width: 640, height: 740),
+                        scale: rawScale,
+                        opaqueBackground: .windowBackgroundColor
+                    ),
+                    named: "raw__07-settings.png"
+                )
+            }
+            let desktopHeight = max(800, config.height + 110)
+            let data = try render4KWindow(
                 SettingsView(timerViewModel: vm, defaults: defaults, initialTab: config.tab).modelContainer(container),
-                size: CGSize(width: 640, height: config.height),
-                opaqueBackground: .windowBackgroundColor
+                title: "Settings",
+                windowSize: CGSize(width: 680, height: config.height),
+                desktopHeight: desktopHeight
             )
             if config.tab == .timer {
-                saveScreenshot(png, named: "raw__07-settings.png")
-                saveScreenshot(png, named: "screenshots__settings.png")
+                saveScreenshot(data, named: "screenshots__settings.png")
             }
-            saveScreenshot(png, named: "screenshots__\(config.fileName)")
+            saveScreenshot(data, named: "screenshots__\(config.fileName)")
         }
 
-        let pickerPng = try renderRetinaOffscreen(
-            DistractionAppPickerSheet(blockedBundleIDs: .constant("com.apple.Safari")),
-            size: CGSize(width: 440, height: 460),
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KWindow(
+                DistractionAppPickerSheet(blockedBundleIDs: .constant("com.apple.Safari")),
+                title: "Choose Distracting Apps",
+                windowSize: CGSize(width: 440, height: 460)
+            ),
+            named: "screenshots__settings-distraction-app-picker.png"
         )
-        saveScreenshot(pickerPng, named: "screenshots__settings-distraction-app-picker.png")
 
-        let welcomePng = try renderRetinaOffscreen(
-            OnboardingContainerView(defaults: defaults, initialStep: .welcome).modelContainer(container),
-            size: CGSize(width: 480, height: 560),
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try renderHiDPIOffscreen(
+                OnboardingContainerView(defaults: defaults, initialStep: .welcome).modelContainer(container),
+                size: CGSize(width: 480, height: 560),
+                scale: rawScale,
+                opaqueBackground: .windowBackgroundColor
+            ),
+            named: "raw__08-onboarding.png"
         )
-        saveScreenshot(welcomePng, named: "raw__08-onboarding.png")
-        saveScreenshot(welcomePng, named: "screenshots__onboarding-welcome.png")
-
-        let permissionsPng = try renderRetinaOffscreen(
-            OnboardingContainerView(
-                defaults: defaults,
-                initialStep: .permissions,
-                notificationStatus: .granted,
-                reminderStatus: .unknown
-            ).modelContainer(container),
-            size: CGSize(width: 480, height: 560),
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KWindow(
+                OnboardingContainerView(defaults: defaults, initialStep: .welcome).modelContainer(container),
+                title: "Welcome to FocusBar",
+                windowSize: CGSize(width: 480, height: 560)
+            ),
+            named: "screenshots__onboarding-welcome.png"
         )
-        saveScreenshot(permissionsPng, named: "screenshots__onboarding-permissions.png")
-
-        let readyPng = try renderRetinaOffscreen(
-            OnboardingContainerView(
-                defaults: defaults,
-                initialStep: .ready,
-                notificationStatus: .granted,
-                reminderStatus: .granted
-            ).modelContainer(container),
-            size: CGSize(width: 480, height: 560),
-            opaqueBackground: .windowBackgroundColor
+        saveScreenshot(
+            try render4KWindow(
+                OnboardingContainerView(
+                    defaults: defaults,
+                    initialStep: .permissions,
+                    notificationStatus: .granted,
+                    reminderStatus: .unknown
+                ).modelContainer(container),
+                title: "Welcome to FocusBar",
+                windowSize: CGSize(width: 480, height: 560)
+            ),
+            named: "screenshots__onboarding-permissions.png"
         )
-        saveScreenshot(readyPng, named: "screenshots__onboarding-ready.png")
+        saveScreenshot(
+            try render4KWindow(
+                OnboardingContainerView(
+                    defaults: defaults,
+                    initialStep: .ready,
+                    notificationStatus: .granted,
+                    reminderStatus: .granted
+                ).modelContainer(container),
+                title: "Welcome to FocusBar",
+                windowSize: CGSize(width: 480, height: 560)
+            ),
+            named: "screenshots__onboarding-ready.png"
+        )
     }
 
     private func floatingView(vm: TimerViewModel, size: FloatingWidgetSize) -> some View {

@@ -66,28 +66,15 @@ struct MainWindowView: View {
 
             Divider()
 
-            detailWorkspace
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                workspaceBar
+                Divider()
+                detailWorkspace
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 990, minHeight: 600)
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                let selectionBinding = Binding(
-                    get: { activeNavigationState.selectedSection },
-                    set: { activeNavigationState.selectedSection = $0 }
-                )
-                Picker("Section", selection: selectionBinding) {
-                    ForEach(MainWindowSection.allCases) { section in
-                        Label(section.rawValue, systemImage: section.systemImage)
-                            .tag(section)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel("Workspace section")
-                .accessibilityHint("Switches between Statistics, Achievements, and Settings")
-            }
-        }
         .onAppear {
             timerViewModel.modelContext = modelContext
             timerViewModel.refreshUpcomingMeeting()
@@ -410,6 +397,30 @@ struct MainWindowView: View {
     }
 
     // MARK: - Right Detail Workspace
+
+    private var workspaceBar: some View {
+        let selectionBinding = Binding(
+            get: { activeNavigationState.selectedSection },
+            set: { activeNavigationState.selectedSection = $0 }
+        )
+        return HStack(spacing: 12) {
+            Picker("Section", selection: selectionBinding) {
+                ForEach(MainWindowSection.allCases) { section in
+                    Label(section.rawValue, systemImage: section.systemImage)
+                        .tag(section)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 360)
+            .accessibilityLabel("Workspace section")
+            .accessibilityHint("Switches between Statistics, Achievements, and Settings")
+
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
 
     @ViewBuilder
     private var detailWorkspace: some View {

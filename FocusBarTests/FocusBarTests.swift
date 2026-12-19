@@ -1025,7 +1025,7 @@ struct V3ProFeatureTests {
         ctx.insert(proj)
 
         let s1 = Session(
-            startTime: Date().addingTimeInterval(-3600),
+            startTime: Calendar.current.startOfDay(for: Date()).addingTimeInterval(60),
             duration: 1500,
             type: .pomodoro,
             completed: true,

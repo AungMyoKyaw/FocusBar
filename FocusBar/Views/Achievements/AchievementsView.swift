@@ -58,12 +58,26 @@ struct AchievementsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Achievements")
-                        .font(.title.bold())
-                    Text("Milestones across focus, streaks, and tasks")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Achievements")
+                            .font(.title.bold())
+                        Text("Milestones across focus, streaks, and tasks")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Picker("Filter", selection: $filter) {
+                        ForEach(Filter.allCases, id: \.self) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 240)
+                    .accessibilityLabel("Achievement filter")
                 }
 
                 progressSummaryCard
@@ -87,18 +101,6 @@ struct AchievementsView: View {
             .frame(maxWidth: .infinity)
         }
         .frame(minWidth: 580, minHeight: 480)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Filter", selection: $filter) {
-                    ForEach(Filter.allCases, id: \.self) { option in
-                        Text(option.rawValue).tag(option)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel("Achievement filter")
-            }
-        }
     }
 
     private var progressSummaryCard: some View {

@@ -39,7 +39,7 @@ struct StatsView: View {
                     }
                 }
 
-                HStack(alignment: .bottom) {
+                HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Statistics")
                             .font(.title.bold())
@@ -47,8 +47,20 @@ struct StatsView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
 
-                    Spacer()
+                    Spacer(minLength: 8)
+
+                    Picker("Range", selection: $viewModel.timeRange) {
+                        ForEach(StatsViewModel.TimeRange.allCases, id: \.self) { range in
+                            Text(range.rawValue).tag(range)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityLabel("Time range filter")
+                    .accessibilityValue(viewModel.timeRange.rawValue)
 
                     Button {
                         showingManualEntry = true
@@ -57,6 +69,7 @@ struct StatsView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .fixedSize()
                 }
 
                 LazyVGrid(
@@ -197,19 +210,6 @@ struct StatsView: View {
             .frame(maxWidth: .infinity)
         }
         .frame(minWidth: 640, minHeight: 500)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Range", selection: $viewModel.timeRange) {
-                    ForEach(StatsViewModel.TimeRange.allCases, id: \.self) { range in
-                        Text(range.rawValue).tag(range)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel("Time range filter")
-                .accessibilityValue(viewModel.timeRange.rawValue)
-            }
-        }
         .sheet(isPresented: $showingManualEntry) {
             ManualSessionSheet { minutes, task, tag, notes, date in
                 viewModel.addManualSession(

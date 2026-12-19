@@ -56,9 +56,9 @@ Full two-column desktop workspace that opens on launch and reopen, keeping Focus
 | <img src="docs/screenshots/main-window-statistics.png" alt="FocusBar Main Window Light Mode" width="440" /> | <img src="docs/screenshots/main-window-statistics-dark.png" alt="FocusBar Main Window Dark Mode" width="440" /> |
 
 ### Menu Bar Chronograph (Active & Ready)
-| Active Focus Session | Ready State |
-| :------------------: | :---------: |
-| <img src="docs/screenshots/menubar-active.png" alt="FocusBar Active Dial" width="320" /> | <img src="docs/screenshots/menubar-timer.png" alt="FocusBar Ready Dial" width="320" /> |
+| Active Focus Session (4K Desktop) | Ready State (4K Desktop) |
+| :-------------------------------: | :----------------------: |
+| <img src="docs/screenshots/menubar-active-4k.png" alt="FocusBar Active Dial 4K" width="440" /> | <img src="docs/screenshots/menubar-timer-4k.png" alt="FocusBar Ready Dial 4K" width="440" /> |
 
 ### Analytics Dashboard
 Comprehensive focus hours, completed session counts, average session lengths, best day tracking, 26-week weekday-aligned heatmap, and hourly focus distribution charts.
