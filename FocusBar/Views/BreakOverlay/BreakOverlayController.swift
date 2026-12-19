@@ -1,6 +1,10 @@
 import SwiftUI
 import AppKit
 
+final class BreakOverlayHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private final class BreakOverlayWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -329,7 +333,7 @@ final class BreakOverlayController {
             let window = makeOverlayWindow(for: screen, rootView: rootView)
             if isPrimary {
                 window.makeKeyAndOrderFront(nil)
-                NSApp.activate(ignoringOtherApps: true)
+                NSApp.activate()
             }
             window.orderFrontRegardless()
             overlayWindows.append(window)
@@ -386,8 +390,10 @@ final class BreakOverlayController {
     }
 
     private func makeOverlayWindow(for screen: NSScreen, rootView: AnyView) -> BreakOverlayWindow {
-        let hosting = NSHostingController(rootView: rootView)
-        hosting.sizingOptions = []
+        let hostingView = BreakOverlayHostingView(rootView: rootView)
+        hostingView.sizingOptions = []
+        hostingView.frame = NSRect(origin: .zero, size: screen.frame.size)
+        hostingView.autoresizingMask = [.width, .height]
         let window = BreakOverlayWindow(
             contentRect: screen.frame,
             styleMask: [.borderless],
@@ -395,7 +401,7 @@ final class BreakOverlayController {
             defer: false
         )
         window.isReleasedWhenClosed = false
-        window.contentViewController = hosting
+        window.contentView = hostingView
         window.level = .screenSaver
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         window.backgroundColor = .clear

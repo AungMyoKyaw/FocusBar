@@ -1,5 +1,7 @@
 import XCTest
+import SwiftUI
 import SwiftData
+import AppKit
 @testable import FocusBar
 
 private struct MockCallSuppression: CallSuppressionChecking {
@@ -158,5 +160,151 @@ final class BreakOverlayTests: XCTestCase {
         XCTAssertEqual(timerVM.timerState, .idle)
         XCTAssertEqual(timerVM.currentSessionType, .pomodoro)
         XCTAssertEqual(timerVM.completedPomodorosInCycle, 2)
+    }
+
+    private func makeOffscreenHoldWindow(
+        holdDuration: TimeInterval = 0.2,
+        onSkipBreak: @escaping () -> Void
+    ) -> (NSWindow, NSPoint) {
+        let size = NSSize(width: 400, height: 240)
+        let rect = NSRect(origin: NSPoint(x: -5000, y: -5000), size: size)
+        let window = NSWindow(
+            contentRect: rect,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.alphaValue = 0
+        window.isReleasedWhenClosed = false
+
+        let hostingView = BreakOverlayHostingView(
+            rootView: ZStack {
+                Color.black
+                HoldToSkipButton(
+                    accent: .green,
+                    holdDuration: holdDuration,
+                    onSkipBreak: onSkipBreak
+                )
+            }
+            .frame(width: size.width, height: size.height)
+        )
+        hostingView.sizingOptions = []
+        hostingView.frame = NSRect(origin: .zero, size: size)
+        window.contentView = hostingView
+        window.orderBack(nil)
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        return (window, NSPoint(x: size.width / 2, y: size.height / 2))
+    }
+
+    private func makeMouseEvent(
+        type: NSEvent.EventType,
+        location: NSPoint,
+        windowNumber: Int,
+        pressure: Float
+    ) throws -> NSEvent {
+        try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: type,
+                location: location,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: windowNumber,
+                context: nil,
+                eventNumber: 1,
+                clickCount: 1,
+                pressure: pressure
+            )
+        )
+    }
+
+    private func findSkipAccessibilityButton(in view: NSView) -> NSView? {
+        if view.isAccessibilityElement(), view.accessibilityLabel() == "Skip break" {
+            return view
+        }
+        for subview in view.subviews {
+            if let found = findSkipAccessibilityButton(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    func testHoldToSkipCompletesOnNonKeyWindowWithJitter() throws {
+        var skipCount = 0
+        let (window, center) = makeOffscreenHoldWindow(holdDuration: 0.2) {
+            skipCount += 1
+        }
+        defer { window.close() }
+
+        XCTAssertFalse(window.isKeyWindow)
+        let down = try makeMouseEvent(type: .leftMouseDown, location: center, windowNumber: window.windowNumber, pressure: 1.0)
+        window.sendEvent(down)
+
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        let jitterPoint = NSPoint(x: center.x + 8, y: center.y + 4)
+        let drag = try makeMouseEvent(type: .leftMouseDragged, location: jitterPoint, windowNumber: window.windowNumber, pressure: 1.0)
+        window.sendEvent(drag)
+
+        RunLoop.main.run(until: Date().addingTimeInterval(0.28))
+        let up = try makeMouseEvent(type: .leftMouseUp, location: jitterPoint, windowNumber: window.windowNumber, pressure: 0.0)
+        window.sendEvent(up)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        XCTAssertEqual(skipCount, 1)
+    }
+
+    func testHoldToSkipCancelsOnEarlyRelease() throws {
+        var skipCount = 0
+        let (window, center) = makeOffscreenHoldWindow(holdDuration: 0.2) {
+            skipCount += 1
+        }
+        defer { window.close() }
+
+        let down = try makeMouseEvent(type: .leftMouseDown, location: center, windowNumber: window.windowNumber, pressure: 1.0)
+        window.sendEvent(down)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.07))
+
+        let up = try makeMouseEvent(type: .leftMouseUp, location: center, windowNumber: window.windowNumber, pressure: 0.0)
+        window.sendEvent(up)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+
+        XCTAssertEqual(skipCount, 0)
+    }
+
+    func testHoldToSkipCancelsWhenDraggedOutside() throws {
+        var skipCount = 0
+        let (window, center) = makeOffscreenHoldWindow(holdDuration: 0.2) {
+            skipCount += 1
+        }
+        defer { window.close() }
+
+        let down = try makeMouseEvent(type: .leftMouseDown, location: center, windowNumber: window.windowNumber, pressure: 1.0)
+        window.sendEvent(down)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+
+        let outside = NSPoint(x: 5, y: 5)
+        let drag = try makeMouseEvent(type: .leftMouseDragged, location: outside, windowNumber: window.windowNumber, pressure: 1.0)
+        window.sendEvent(drag)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.28))
+
+        let up = try makeMouseEvent(type: .leftMouseUp, location: outside, windowNumber: window.windowNumber, pressure: 0.0)
+        window.sendEvent(up)
+
+        XCTAssertEqual(skipCount, 0)
+    }
+
+    func testHoldToSkipAccessibilityPressTriggersSkip() throws {
+        var skipCount = 0
+        let (window, _) = makeOffscreenHoldWindow(holdDuration: 0.2) {
+            skipCount += 1
+        }
+        defer { window.close() }
+
+        let contentView = try XCTUnwrap(window.contentView)
+        let skipButton = try XCTUnwrap(findSkipAccessibilityButton(in: contentView))
+        XCTAssertEqual(skipButton.accessibilityRole(), .button)
+        XCTAssertTrue(skipButton.accessibilityPerformPress())
+        XCTAssertEqual(skipCount, 1)
     }
 }

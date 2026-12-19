@@ -9,10 +9,7 @@ struct BreakOverlayView: View {
     let onStartNextFocus: () -> Void
     let onStopCycle: () -> Void
     let onDismiss: () -> Void
-
-    @State private var holdProgress: CGFloat = 0
-    @State private var isHoldingSkip = false
-    @State private var holdTask: Task<Void, Never>?
+    var holdToSkipDuration: TimeInterval = 3.0
 
     private var displayedSessionType: SessionType {
         overlayState.isPreview ? .shortBreak : timerViewModel.currentSessionType
@@ -67,10 +64,6 @@ struct BreakOverlayView: View {
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onDisappear {
-            holdTask?.cancel()
-            holdTask = nil
-        }
     }
 
     private var activeBreakContent: some View {
@@ -191,84 +184,17 @@ struct BreakOverlayView: View {
                     .controlSize(.large)
                 }
 
-                holdToSkipButton
+                HoldToSkipButton(
+                    accent: accent,
+                    holdDuration: holdToSkipDuration,
+                    onSkipBreak: onSkipBreak
+                )
             }
 
         case .hardcore:
             Text("Hardcore mode · Complete your break")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.48))
-        }
-    }
-
-    private var holdToSkipButton: some View {
-        ZStack(alignment: .leading) {
-            Capsule()
-                .fill(Color.white.opacity(0.12))
-            GeometryReader { geo in
-                if geo.size.width > 0 {
-                    let clampedHold = min(max(holdProgress, 0), 1)
-                    Capsule()
-                        .fill(accent.opacity(0.75))
-                        .frame(width: min(geo.size.width, max(0, geo.size.width * clampedHold)))
-                }
-            }
-            .clipShape(Capsule())
-
-            Text(isHoldingSkip ? "Keep holding..." : "Hold 3s to Skip")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-        }
-        .frame(width: 170, height: 38)
-        .contentShape(Capsule())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    startHoldToSkip()
-                }
-                .onEnded { _ in
-                    cancelHoldToSkip()
-                }
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Skip break")
-        .accessibilityHint("Hold for 3 seconds or activate with VoiceOver to skip break")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction {
-            onSkipBreak()
-        }
-    }
-
-    private func startHoldToSkip() {
-        guard !isHoldingSkip else { return }
-        isHoldingSkip = true
-        holdProgress = 0
-        holdTask?.cancel()
-        holdTask = Task { @MainActor in
-            let stepMs: UInt64 = 50
-            let totalSteps = 60 // 3.0s
-            for step in 1...totalSteps {
-                try? await Task.sleep(for: .milliseconds(stepMs))
-                guard !Task.isCancelled else { return }
-                holdProgress = CGFloat(step) / CGFloat(totalSteps)
-            }
-            guard !Task.isCancelled else { return }
-            isHoldingSkip = false
-            onSkipBreak()
-        }
-    }
-
-    private func cancelHoldToSkip() {
-        holdTask?.cancel()
-        holdTask = nil
-        isHoldingSkip = false
-        if reduceMotion {
-            holdProgress = 0
-        } else {
-            withAnimation(.easeOut(duration: 0.2)) {
-                holdProgress = 0
-            }
         }
     }
 
@@ -325,6 +251,211 @@ struct BreakOverlayView: View {
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.5))
+        }
+    }
+}
+
+struct HoldToSkipButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let accent: Color
+    var holdDuration: TimeInterval = 3.0
+    let onSkipBreak: () -> Void
+
+    @State private var holdProgress: CGFloat = 0
+    @State private var isHoldingSkip = false
+    @State private var holdTask: Task<Void, Never>?
+
+    private var currentTitle: String {
+        isHoldingSkip ? "Keep holding..." : "Hold 3s to Skip"
+    }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(Color.white.opacity(0.12))
+            GeometryReader { geo in
+                if geo.size.width > 0 {
+                    let clampedHold = min(max(holdProgress, 0), 1)
+                    Capsule()
+                        .fill(accent.opacity(0.75))
+                        .frame(width: min(geo.size.width, max(0, geo.size.width * clampedHold)))
+                }
+            }
+            .clipShape(Capsule())
+
+            Text(currentTitle)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+        }
+        .frame(width: 170, height: 38)
+        .accessibilityHidden(true)
+        .overlay(
+            HoldPressCaptureView(
+                title: currentTitle,
+                onPressChanged: { pressing in
+                    if pressing {
+                        startHoldToSkip()
+                    } else {
+                        cancelHoldToSkip()
+                    }
+                },
+                onAccessibilityActivate: onSkipBreak
+            )
+        )
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+        }
+    }
+
+    private func startHoldToSkip() {
+        guard !isHoldingSkip else { return }
+        isHoldingSkip = true
+        holdProgress = 0
+        holdTask?.cancel()
+        let duration = max(0.05, holdDuration)
+        holdTask = Task { @MainActor in
+            let clock = ContinuousClock()
+            let start = clock.now
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .milliseconds(33))
+                } catch {
+                    return
+                }
+                let elapsed = start.duration(to: clock.now)
+                let elapsedSeconds = Double(elapsed.components.seconds)
+                    + Double(elapsed.components.attoseconds) / 1e18
+                let progress = min(1.0, max(0.0, elapsedSeconds / duration))
+                holdProgress = CGFloat(progress)
+                if progress >= 1.0 {
+                    isHoldingSkip = false
+                    holdTask = nil
+                    onSkipBreak()
+                    return
+                }
+            }
+        }
+    }
+
+    private func cancelHoldToSkip() {
+        holdTask?.cancel()
+        holdTask = nil
+        guard isHoldingSkip || holdProgress > 0 else { return }
+        isHoldingSkip = false
+        if reduceMotion {
+            holdProgress = 0
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                holdProgress = 0
+            }
+        }
+    }
+}
+
+private struct HoldPressCaptureView: NSViewRepresentable {
+    let title: String
+    let onPressChanged: (Bool) -> Void
+    let onAccessibilityActivate: () -> Void
+
+    func makeNSView(context: Context) -> PressCaptureNSView {
+        let view = PressCaptureNSView()
+        view.buttonTitle = title
+        view.onPressChanged = onPressChanged
+        view.onAccessibilityActivate = onAccessibilityActivate
+        return view
+    }
+
+    func updateNSView(_ nsView: PressCaptureNSView, context: Context) {
+        nsView.buttonTitle = title
+        nsView.onPressChanged = onPressChanged
+        nsView.onAccessibilityActivate = onAccessibilityActivate
+    }
+
+    final class PressCaptureNSView: NSView {
+        var buttonTitle: String = "Hold 3s to Skip"
+        var onPressChanged: ((Bool) -> Void)?
+        var onAccessibilityActivate: (() -> Void)?
+        private var isPressing = false
+        nonisolated(unsafe) private var mouseUpMonitor: Any?
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            pressureConfiguration = NSPressureConfiguration(pressureBehavior: .primaryClick)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        deinit {
+            if let mouseUpMonitor {
+                NSEvent.removeMonitor(mouseUpMonitor)
+            }
+        }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            frame.contains(point) ? self : nil
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard !isPressing else { return }
+            isPressing = true
+            removeMouseUpMonitor()
+            mouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] upEvent in
+                self?.endPress()
+                return upEvent
+            }
+            onPressChanged?(true)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard isPressing else { return }
+            let localPoint = convert(event.locationInWindow, from: nil)
+            if !bounds.insetBy(dx: -24, dy: -24).contains(localPoint) {
+                endPress()
+            }
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            endPress()
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                endPress()
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        override func isAccessibilityElement() -> Bool { true }
+        override func accessibilityRole() -> NSAccessibility.Role? { .button }
+        override func accessibilityLabel() -> String? { "Skip break" }
+        override func accessibilityTitle() -> String? { buttonTitle }
+        override func accessibilityHelp() -> String? {
+            "Hold for 3 seconds or activate with VoiceOver to skip break"
+        }
+        override func accessibilityPerformPress() -> Bool {
+            onAccessibilityActivate?()
+            return true
+        }
+
+        private func endPress() {
+            removeMouseUpMonitor()
+            guard isPressing else { return }
+            isPressing = false
+            onPressChanged?(false)
+        }
+
+        private func removeMouseUpMonitor() {
+            if let monitor = mouseUpMonitor {
+                NSEvent.removeMonitor(monitor)
+                mouseUpMonitor = nil
+            }
         }
     }
 }
