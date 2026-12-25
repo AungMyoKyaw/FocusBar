@@ -1,0 +1,292 @@
+{
+  "schema_version": 1,
+  "repo": "FocusBar",
+  "counts": {
+    "raw": 9,
+    "app-store": 6,
+    "microsoft-store": 0,
+    "play-store": 0,
+    "previews": 0,
+    "masters": 1
+  },
+  "preflight_summary": {
+    "total_assets": 16,
+    "assets_with_issues": 0
+  },
+  "assets": [
+    {
+      "path": "app-store/macos/01-menubar-focus.png",
+      "category": "app-store",
+      "device": "macos",
+      "slot": "01",
+      "bytes": 418826,
+      "mtime": "2026-12-19T17:22:47.938018+00:00",
+      "sha256": "a27d9b512b4b522126ddd8dc327e926920ac39c57c797ac213f0f7fe24d851f8",
+      "width": 2880,
+      "height": 1800,
+      "has_alpha": false,
+      "color_type": "RGB-24bit-opaque",
+      "paired_raw": "raw/macos/01-menubar-ready.png",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "app-store/macos/02-break-overlay.png",
+      "category": "app-store",
+      "device": "macos",
+      "slot": "02",
+      "bytes": 271705,
+      "mtime": "2026-12-19T17:22:47.938431+00:00",
+      "sha256": "1a4679fe9adca35d41c481265a137839fe0ec6501c25a601c3b2f40da4bb7c8d",
+      "width": 2880,
+      "height": 1800,
+      "has_alpha": false,
+      "color_type": "RGB-24bit-opaque",
+      "paired_raw": "raw/macos/02-active-pomodoro.png",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "app-store/macos/03-floating-timer.png",
+      "category": "app-store",
+      "device": "macos",
+      "slot": "03",
+      "bytes": 513707,
+      "mtime": "2026-12-19T17:22:47.939256+00:00",
+      "sha256": "1a0ad48c2ed01b52a1a72896908d338d0bfd6030864333c56c5c3fa77c483e74",
+      "width": 2880,
+      "height": 1800,
+      "has_alpha": false,
+      "color_type": "RGB-24bit-opaque",
+      "paired_raw": "raw/macos/03-break-overlay.png",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "app-store/macos/04-stats-charts.png",
+      "category": "app-store",
+      "device": "macos",
+      "slot": "04",
+      "bytes": 423524,
+      "mtime": "2026-12-19T17:22:47.939615+00:00",
+      "sha256": "2f5720d610c3ae61001436fca3a03b1336d2812953d7ba9f373bc93657fb77aa",
+      "width": 2880,
+      "height": 1800,
+      "has_alpha": false,
+      "color_type": "RGB-24bit-opaque",
+      "paired_raw": "raw/macos/04-floating-timer.png",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "app-store/macos/05-achievements.png",
+      "category": "app-store",
+      "device": "macos",
+      "slot": "05",
+      "bytes": 344529,
+      "mtime": "2026-12-19T17:22:47.939998+00:00",
+      "sha256": "801510cd5b3b32e4ac11095e2053aa3a17f49b1d2759bd890873f547f5698b05",
+      "width": 2880,
+      "height": 1800,
+      "has_alpha": false,
+      "color_type": "RGB-24bit-opaque",
+      "paired_raw": "raw/macos/05-stats-charts.png",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "app-store/macos/06-settings-onboarding.png",
+      "category": "app-store",
+      "device": "macos",
+      "slot": "06",
+      "bytes": 342054,
+      "mtime": "2026-12-19T17:22:47.940283+00:00",
+      "sha256": "e44527b249753ac164862107b707c0e4644b224f94d5ba8a4f756a887ba9a762",
+      "width": 2880,
+      "height": 1800,
+      "has_alpha": false,
+      "color_type": "RGB-24bit-opaque",
+      "paired_raw": "raw/macos/06-achievements.png",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "masters/focusbar-appstore.figcraft",
+      "category": "masters",
+      "device": null,
+      "slot": null,
+      "bytes": 3400087,
+      "mtime": "2026-12-19T17:22:47.934833+00:00",
+      "sha256": "a0af143cc8f46ace71f9ff98a1675ebca596e0f5296d2e973fcf88538662e131",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "raw/macos/01-menubar-ready.png",
+      "category": "raw",
+      "device": "macos",
+      "slot": "01",
+      "bytes": 207747,
+      "mtime": "2026-12-19T17:06:25.089837+00:00",
+      "sha256": "3c9166858d039f19389145b7fe8e4aad1cf505d3b557b098e31ab92e4dca7dda",
+      "width": 1408,
+      "height": 2240,
+      "has_alpha": true,
+      "color_type": "RGBA-32bit",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "raw/macos/02-active-pomodoro.png",
+      "category": "raw",
+      "device": "macos",
+      "slot": "02",
+      "bytes": 458528,
+      "mtime": "2026-12-19T17:06:25.089147+00:00",
+      "sha256": "b0362559af05deac205961974b0bcfbf9070d15b10608fa55405356eda394d89",
+      "width": 1408,
+      "height": 2240,
+      "has_alpha": true,
+      "color_type": "RGBA-32bit",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "raw/macos/03-break-overlay.png",
+      "category": "raw",
+      "device": "macos",
+      "slot": "03",
+      "bytes": 289742,
+      "mtime": "2026-12-19T17:06:25.083138+00:00",
+      "sha256": "0f2e2663a742e44463d9dbed218688d23981f7ed5a83375343394142ad3356ac",
+      "width": 2720,
+      "height": 2720,
+      "has_alpha": true,
+      "color_type": "RGBA-32bit",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "raw/macos/04-floating-timer.png",
+      "category": "raw",
+      "device": "macos",
+      "slot": "04",
+      "bytes": 60681,
+      "mtime": "2026-12-19T17:06:25.084175+00:00",
+      "sha256": "69642912e26bf896f170cfff3b1d17c0dab6f50f1a5c533fc688b93a4b725282",
+      "width": 704,
+      "height": 816,
+      "has_alpha": true,
+      "color_type": "RGBA-32bit",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "raw/macos/04b-floating-timer-compact.png",
+      "category": "raw",
+      "device": "macos",
+      "slot": null,
+      "bytes": 29174,
+      "mtime": "2026-12-19T17:06:25.084574+00:00",
+      "sha256": "8a5252d26acbe258a688bfff8c1ec10a8adbbb06b595f6efcb96ed6961899b16",
+      "width": 896,
+      "height": 216,
+      "has_alpha": true,
+      "color_type": "RGBA-32bit",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "raw/macos/05-stats-charts.png",
+      "category": "raw",
+      "device": "macos",
+      "slot": "05",
+      "bytes": 586121,
+      "mtime": "2026-12-19T17:06:25.081583+00:00",
+      "sha256": "9362d20f4911734483336285a15921b599408c3dc34b5ec7787d2ebd7ac2ab19",
+      "width": 3280,
+      "height": 3440,
+      "has_alpha": true,
+      "color_type": "RGBA-32bit",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "raw/macos/06-achievements.png",
+      "category": "raw",
+      "device": "macos",
+      "slot": "06",
+      "bytes": 375342,
+      "mtime": "2026-12-19T17:06:25.077815+00:00",
+      "sha256": "acd9ee0d1035393236590b06d18caadf0e5dfa8644f0de8bcd5680d44d76762b",
+      "width": 2880,
+      "height": 2560,
+      "has_alpha": true,
+      "color_type": "RGBA-32bit",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "raw/macos/07-settings.png",
+      "category": "raw",
+      "device": "macos",
+      "slot": "07",
+      "bytes": 360477,
+      "mtime": "2026-12-19T17:06:25.076754+00:00",
+      "sha256": "2120343d3c72cf9de486b2a8737fb501987634db29615a1355e8bad6864f8d40",
+      "width": 2560,
+      "height": 2960,
+      "has_alpha": true,
+      "color_type": "RGBA-32bit",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    },
+    {
+      "path": "raw/macos/08-onboarding.png",
+      "category": "raw",
+      "device": "macos",
+      "slot": "08",
+      "bytes": 245113,
+      "mtime": "2026-12-19T17:06:25.073479+00:00",
+      "sha256": "b1a097bcfc33b25c4b031f6c1df74f444c205bef29e013d1085de63a3a5b096a",
+      "width": 1920,
+      "height": 2240,
+      "has_alpha": true,
+      "color_type": "RGBA-32bit",
+      "preflight": {
+        "ok": true,
+        "issues": []
+      }
+    }
+  ]
+}

@@ -10,7 +10,7 @@ The codebase and Xcode project have been prepared for Mac App Store submission:
 - **Export Compliance (`Info.plist` build settings)**: `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO` and `INFOPLIST_KEY_NSHumanReadableCopyright` set in `FocusBar.xcodeproj/project.pbxproj`.
 - **Category & Usage Descriptions**: `public.app-category.productivity`, `LSUIElement = YES`, and EventKit usage descriptions (`NSCalendars*`, `NSReminders*`) configured.
 - **Privacy Policy & Support**: `docs/privacy.html` (published at `https://aungmyokyaw.github.io/FocusBar/privacy.html` once pushed).
-- **App Store Screenshots**: `docs/appstore/screenshots/` (`2880x1800` opaque 16:10 PNGs, no alpha channel).
+- **App Store Screenshots**: `media/app-store/macos/` (`2880x1800` opaque 16:10 PNGs, no alpha channel).
 
 ---
 
